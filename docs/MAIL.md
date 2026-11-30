@@ -121,15 +121,26 @@ People answer a thread email by replying to it. The pieces live in
 
 ### Binding the domain
 
-`App\Providers\InboundMailServiceProvider` binds safe defaults with `bindIf`; the domain
-binds its own in its provider's `register()`:
+`App\Providers\InboundMailServiceProvider` binds safe defaults with `bindIf`;
+`App\Providers\ListNotificationsServiceProvider` binds the domain's adapters
+(`App\Domain\Lists\Mail`) in its `register()`:
 
 | Interface | Default | The domain binds |
 |---|---|---|
-| `Support\InboundMail\Contracts\ReplyHandler` | `LoggingReplyHandler` (logs, posts nothing) | an adapter that calls `PostMessage` |
-| `Support\InboundMail\Contracts\ReplyParticipants` | `UserReplyParticipants` (`users.email`; nobody owner-side) | `ListViewer`-backed: owner-side means an owner of the item's list |
-| `Support\InboundMail\Contracts\HeldReplyNotifier` | `LoggingHeldReplyNotifier` | a mail with a signed confirm link to the bound address, rate limited per recipient |
-| `Mail\Recipients\FollowerDirectory` | `NoFollowers` | `item_followers` + `list_members` + `notification_preferences` |
+| `Support\InboundMail\Contracts\ReplyHandler` | `LoggingReplyHandler` (logs, posts nothing) | `PostEmailedReply`: calls `PostMessage`; a no-op for a message it already posted (a resumed delivery) |
+| `Support\InboundMail\Contracts\ReplyParticipants` | `UserReplyParticipants` (`users.email`; nobody owner-side) | `ListReplyParticipants`: owner-side means `ListViewer` says owner of the item's list; a disabled account has no bound address |
+| `Support\InboundMail\Contracts\HeldReplyNotifier` | `LoggingHeldReplyNotifier` | `EmailHeldReplyNotifier`: `HeldReplyMail` to the bound address with a signed link valid 7 days, at most 5 per recipient per hour |
+| `Mail\Recipients\FollowerDirectory` | `NoFollowers` | `ListFollowerDirectory`: `item_followers` + `list_members` + `notification_preferences` |
+
+The same provider revokes an item's reply addresses when it is deleted (`Item::deleted`), and
+`App\Listeners\Lists\RevokeRemovedMemberReplyTokens` revokes a removed member's addresses for
+that list, synchronously.
+
+**Confirming a held reply.** The link opens `GET /mail/held-replies/{id}` (`signed`,
+`throttle:held-replies`, no session), which shows the reply and changes nothing, so a mail
+scanner that follows links cannot post it. Its button POSTs to the same signed URL with the
+page's CSRF token, and `InboundPipeline::releaseHeld()` posts it at most once. The id is
+looked up after the signature check, so an unsigned request cannot tell which ids exist.
 
 A `PostMessage` adapter is a few lines:
 

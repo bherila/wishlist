@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Auth\OAuthLoginController;
+use App\Http\Controllers\HeldReplyController;
 use App\Http\Controllers\NotificationPreferenceController;
 use App\Http\Controllers\PushSubscriptionController;
 use App\Http\Middleware\RequireConfiguredSignIn;
@@ -72,3 +73,15 @@ foreach (Route::getRoutes()->getRoutes() as $route) {
         ];
     }
 }
+
+// Reply-by-email (docs/MAIL.md). A reply sent with someone's reply address from another address
+// is held; the bound recipient gets a signed, expiring link here. GET shows it, POST posts it.
+// No session needed: the link went to the bound address only.
+Route::middleware(['signed', 'throttle:held-replies'])->group(function (): void {
+    Route::get('/mail/held-replies/{inboundEmail}', [HeldReplyController::class, 'show'])
+        ->whereNumber('inboundEmail')
+        ->name('mail.held-replies.show');
+    Route::post('/mail/held-replies/{inboundEmail}', [HeldReplyController::class, 'confirm'])
+        ->whereNumber('inboundEmail')
+        ->name('mail.held-replies.confirm');
+});
