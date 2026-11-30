@@ -20,7 +20,8 @@ app(\App\Push\SendsPush::class)->toUsers($recipients, new PushMessage(Notificati
 a third-party push service, so it must contain only what every recipient may see. The caller
 builds `$recipients` from `ListViewer` (owners never receive anything about claims or
 `guests`-audience messages) and passes a `PushRecipientPolicy` that `SendsPush` asks again per
-recipient, so a mistake in the list fails closed. `SendsPush` then applies the user's
+recipient, so a mistake in the list fails closed. `SendsPush` then skips a disabled account
+(`User::canLogin()`, the check the mail side makes; `DeliverPush` repeats it), applies the user's
 `notification_preferences` and queues one `DeliverPush` job per device; a 404/410 from the push
 service deletes the subscription. `tests/Feature/Push/SendsPushTest.php` pins this with a fake policy.
 

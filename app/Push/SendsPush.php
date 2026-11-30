@@ -12,8 +12,10 @@ use App\Models\User;
  *
  *     app(SendsPush::class)->toUsers($recipients, $message, $policy);
  *
- * Per recipient it applies, in order: the caller's PushRecipientPolicy (audience), the
- * user's preference for the message type, then one queued delivery per subscription.
+ * Per recipient it applies, in order: the account gate (User::canLogin(), the same check the
+ * mail side makes: a disabled account gets nothing), the caller's PushRecipientPolicy
+ * (audience), the user's preference for the message type, then one queued delivery per
+ * subscription; DeliverPush checks the account again when it runs.
  * Nothing is sent when VAPID is unconfigured.
  */
 final class SendsPush
@@ -32,6 +34,9 @@ final class SendsPush
         $payload = json_encode($message->toPayload(), JSON_THROW_ON_ERROR);
 
         foreach ($recipients as $user) {
+            if (! $user->canLogin()) {
+                continue;
+            }
             if (! $policy->mayReceive($user, $message)) {
                 continue;
             }
