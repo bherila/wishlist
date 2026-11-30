@@ -4,6 +4,7 @@ use Illuminate\Database\Connection;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 
 return new class extends Migration
@@ -151,7 +152,18 @@ return new class extends Migration
 
     // Durable revocations must not disappear on rollback. An application can
     // explicitly retire these tables only after every associated grant expires.
-    public function down(): void {}
+    /**
+     * The package's copy keeps the ledger on rollback. This application installs it with
+     * the OAuth server itself, so rolling the install back removes it with the tables it
+     * records (the migrations census rolls every migration back to an empty schema).
+     */
+    public function down(): void
+    {
+        $schema = Schema::connection($this->getConnection());
+        $schema->dropIfExists('oauth_credential_members');
+        $schema->dropIfExists('oauth_credential_lineages');
+        $schema->dropIfExists('oauth_credential_revocations');
+    }
 
     public function getConnection(): ?string
     {
