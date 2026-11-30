@@ -1,6 +1,22 @@
-import {Laptop, Moon, Sun } from 'lucide-react';
-import * as React from 'react';
+import { Bell, Gift, Laptop, LayoutGrid, LogOut, Moon, Plus, Sun } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+
+import type { SwitcherApp } from '@/api/types';
+import { Button } from '@/components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { cn } from '@/lib/utils';
+import { initials } from '@/wishlist/format';
+import { InstallPromptSlot } from '@/wishlist/InstallPromptSlot';
 
 interface NavbarProps {
   authenticated: boolean;
@@ -8,112 +24,213 @@ interface NavbarProps {
   signInUrl: string | null;
   signOutUrl: string;
   csrfToken: string;
+  userName?: string | null;
+  /** Family apps from the provider's application registry; the switcher hides when empty. */
+  apps?: SwitcherApp[];
+  /** The notification settings page. */
+  notificationsUrl?: string;
+  currentPath?: string;
 }
 
-type ThemeMode = 'system' | 'dark' | 'light';
+export type ThemeMode = 'system' | 'dark' | 'light';
 
-function applyTheme(mode: ThemeMode) {
-  const root = document.documentElement;
-  const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-  const isDark = mode === 'dark' || (mode === 'system' && prefersDark);
-  root.classList.toggle('dark', isDark);
+function readTheme(): ThemeMode {
+  try {
+    const saved = localStorage.getItem('theme');
+    return saved === 'dark' || saved === 'light' ? saved : 'system';
+  } catch {
+    return 'system';
+  }
 }
 
-export default function Navbar({ authenticated, signInUrl, signOutUrl, csrfToken }: NavbarProps) {
-  const [toolsOpen, setToolsOpen] = useState(false);
-  const toolsRef = useRef<HTMLLIElement | null>(null);
-  const [theme, setTheme] = useState<ThemeMode>(() => (localStorage.getItem('theme') as ThemeMode) || 'system');
+export function applyTheme(mode: ThemeMode) {
+  const prefersDark = window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
+  document.documentElement.classList.toggle('dark', mode === 'dark' || (mode === 'system' && prefersDark));
+}
 
+function useTheme() {
+  const [theme, setTheme] = useState<ThemeMode>(readTheme);
   useEffect(() => {
     applyTheme(theme);
-    localStorage.setItem('theme', theme);
+    try {
+      localStorage.setItem('theme', theme);
+    } catch {
+      /* storage unavailable */
+    }
   }, [theme]);
-
   useEffect(() => {
-    const handler = (e: MouseEvent) => {
-      if (!toolsRef.current) return;
-      if (!toolsRef.current.contains(e.target as Node)) setToolsOpen(false);
-    };
-    document.addEventListener('mousedown', handler);
-    return () => document.removeEventListener('mousedown', handler);
-  }, []);
-
-  useEffect(() => {
-    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const mq = window.matchMedia?.('(prefers-color-scheme: dark)');
+    if (!mq) return undefined;
     const onChange = () => {
-      const saved = (localStorage.getItem('theme') as ThemeMode) || 'system';
-      if (saved === 'system') applyTheme('system');
+      if (readTheme() === 'system') applyTheme('system');
     };
     mq.addEventListener('change', onChange);
     return () => mq.removeEventListener('change', onChange);
   }, []);
+  return [theme, setTheme] as const;
+}
+
+const THEMES = [
+  { value: 'light', label: 'Light', Icon: Sun },
+  { value: 'dark', label: 'Dark', Icon: Moon },
+  { value: 'system', label: 'System', Icon: Laptop },
+] as const;
+
+interface ThemeToggleProps {
+  theme: ThemeMode;
+  onChange: (mode: ThemeMode) => void;
+}
+
+/** Inline light / dark / system toggle, for signed-out pages. */
+export function ThemeToggle({ theme, onChange }: ThemeToggleProps) {
+  return (
+    <div role='radiogroup' aria-label='Theme' className='inline-flex overflow-hidden rounded-lg border'>
+      {THEMES.map(({ value, label, Icon }) => (
+        <button
+          key={value}
+          type='button'
+          role='radio'
+          aria-checked={theme === value}
+          title={label}
+          aria-label={label}
+          onClick={() => onChange(value)}
+          className={cn(
+            'flex size-11 items-center justify-center sm:size-9',
+            theme === value ? 'bg-inverse text-inverse-foreground' : 'text-muted-foreground hover:bg-accent',
+          )}
+        >
+          <Icon className='size-4' aria-hidden='true' />
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export default function Navbar({
+  authenticated,
+  signInUrl,
+  signOutUrl,
+  csrfToken,
+  userName = null,
+  apps = [],
+  notificationsUrl = '/settings/notifications',
+  currentPath = typeof window !== 'undefined' ? window.location.pathname : '/',
+}: NavbarProps) {
+  const [theme, setTheme] = useTheme();
+  const signOutForm = useRef<HTMLFormElement | null>(null);
 
   return (
-    <nav className='mx-auto max-w-7xl px-4 py-3 flex items-center justify-between gap-4'>
-      {/* Left: Branding + Main nav */}
-      <div className='flex items-center gap-6'>
-        <a href='/' className='select-none'>
-          <h1 className='text-lg font-semibold tracking-tight'>Application</h1>
-        </a>
-        <ul className='hidden md:flex items-center gap-4 text-sm'>
-          <li><a className='hover:underline underline-offset-4' href='/'>Home</a></li>
-        </ul>
-      </div>
+    <nav className='mx-auto flex h-full max-w-[70rem] items-center gap-2 px-safe sm:gap-4 sm:px-6'>
+      <a href='/' className='flex items-center gap-2 text-foreground no-underline select-none hover:no-underline'>
+        <Gift className='size-5.5 text-primary' aria-hidden='true' />
+        <span className='text-lg font-bold tracking-tight'>Wishlist</span>
+      </a>
 
-      {/* Right: Theme toggle */}
-      <div className='flex items-center gap-3'>
-        {/* Tri-state theme toggle */}
-        <div className='inline-flex items-center overflow-hidden rounded-md border border-gray-200 dark:border-[#3E3E3A]'>
-          <button
-            type='button'
-            onClick={() => setTheme('system')}
-            className={`px-2 py-1.5 hover:bg-gray-50 dark:hover:bg-[#1f1f1e] ${
-              theme === 'system'
-                ? 'bg-gray-900 text-white dark:bg-[#262625] dark:text-gray-50'
-                : 'text-gray-500 dark:text-gray-400'
-            }`}
-            title='System'
-            aria-pressed={theme === 'system'}
-          >
-            <Laptop className='w-4 h-4' />
-          </button>
-          <button
-            type='button'
-            onClick={() => setTheme('dark')}
-            className={`px-2 py-1.5 hover:bg-gray-50 dark:hover:bg-[#1f1f1e] ${
-              theme === 'dark'
-                ? 'bg-gray-900 text-white dark:bg-[#262625] dark:text-gray-50'
-                : 'text-gray-500 dark:text-gray-400'
-            }`}
-            title='Dark'
-            aria-pressed={theme === 'dark'}
-          >
-            <Moon className='w-4 h-4' />
-          </button>
-          <button
-            type='button'
-            onClick={() => setTheme('light')}
-            className={`px-2 py-1.5 hover:bg-gray-50 dark:hover:bg-[#1f1f1e] ${
-              theme === 'light'
-                ? 'bg-gray-900 text-white dark:bg-[#262625] dark:text-gray-50'
-                : 'text-gray-500 dark:text-gray-400'
-            }`}
-            title='Light'
-            aria-pressed={theme === 'light'}
-          >
-            <Sun className='w-4 h-4' />
-          </button>
-        </div>
-
+      <ul className='m-0 hidden flex-1 list-none items-center gap-1 p-0 sm:flex'>
         {authenticated ? (
-          <form method='post' action={signOutUrl}>
-            <input type='hidden' name='_token' value={csrfToken} />
-            <button type='submit' className='text-sm hover:underline underline-offset-4'>Sign out</button>
-          </form>
-        ) : signInUrl !== null ? (
-          <a className='text-sm hover:underline underline-offset-4' href={signInUrl}>Sign in</a>
+          <li>
+            <a
+              href='/'
+              aria-current={currentPath === '/' ? 'page' : undefined}
+              className={cn(
+                'rounded-lg px-3 py-2 text-[15px] font-semibold no-underline hover:no-underline',
+                currentPath === '/' ? 'bg-info text-info-foreground' : 'text-foreground hover:bg-accent',
+              )}
+            >
+              My lists
+            </a>
+          </li>
         ) : null}
-      </div>
+      </ul>
+      <span className='flex-1 sm:hidden' />
+
+      {authenticated ? (
+        <>
+          <Button asChild className='h-11 px-3 font-semibold sm:px-4'>
+            <a href='/?new=1' className='text-primary-foreground no-underline hover:no-underline'>
+              <Plus aria-hidden='true' />
+              <span className='max-[380px]:sr-only'>New list</span>
+            </a>
+          </Button>
+
+          {apps.length > 0 ? (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant='ghost' size='icon' className='size-11' aria-label='Switch app'>
+                  <LayoutGrid className='size-5' />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align='end' className='min-w-60'>
+                <DropdownMenuLabel>Family apps</DropdownMenuLabel>
+                {apps.map((app) => (
+                  <DropdownMenuItem key={app.url} asChild>
+                    <a href={app.url} className='flex min-h-11 flex-col items-start gap-0 text-foreground no-underline hover:no-underline'>
+                      <span className='font-medium'>
+                        {app.name}
+                        {app.current ? <span className='ml-1.5 text-xs text-muted-foreground'>(this app)</span> : null}
+                      </span>
+                      {app.description ? <span className='text-xs text-muted-foreground'>{app.description}</span> : null}
+                    </a>
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : null}
+
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                type='button'
+                aria-label={`Account menu${userName ? ` for ${userName}` : ''}`}
+                className='flex size-11 shrink-0 items-center justify-center rounded-full bg-info text-[15px] font-semibold text-info-foreground'
+              >
+                {initials(userName)}
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align='end' className='min-w-60'>
+              {userName ? <DropdownMenuLabel>{userName}</DropdownMenuLabel> : null}
+              <DropdownMenuGroup>
+                <DropdownMenuItem asChild>
+                  <a href={notificationsUrl} className='min-h-11 text-foreground no-underline hover:no-underline'>
+                    <Bell aria-hidden='true' />
+                    Notifications
+                  </a>
+                </DropdownMenuItem>
+                <InstallPromptSlot variant='menu' />
+              </DropdownMenuGroup>
+              <DropdownMenuSeparator />
+              <DropdownMenuLabel className='text-xs font-normal text-muted-foreground'>Appearance</DropdownMenuLabel>
+              <DropdownMenuRadioGroup value={theme} onValueChange={(v: unknown) => setTheme(v as ThemeMode)}>
+                {THEMES.map(({ value, label, Icon }) => (
+                  <DropdownMenuRadioItem key={value} value={value} className='min-h-11'>
+                    <Icon aria-hidden='true' />
+                    {label}
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem className='min-h-11' onClick={() => signOutForm.current?.requestSubmit()}>
+                <LogOut aria-hidden='true' />
+                Sign out
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <form ref={signOutForm} method='post' action={signOutUrl} className='hidden'>
+            <input type='hidden' name='_token' value={csrfToken} />
+          </form>
+        </>
+      ) : (
+        <>
+          <ThemeToggle theme={theme} onChange={setTheme} />
+          {signInUrl !== null ? (
+            <Button asChild variant='outline' className='h-11'>
+              <a href={signInUrl} className='text-foreground no-underline hover:no-underline'>
+                Sign in
+              </a>
+            </Button>
+          ) : null}
+        </>
+      )}
     </nav>
   );
 }
