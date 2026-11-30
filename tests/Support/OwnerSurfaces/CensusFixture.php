@@ -17,8 +17,8 @@ use Illuminate\Database\Eloquent\Model;
 
 /**
  * A list seeded with sentinels the owners must never see: claims (one of them the last unit,
- * one partial), a `guests`-audience message, and the system notice claimers get when the owner
- * edits a claimed item. Also owner-visible canaries, so a probe that returns nothing is caught.
+ * one partial, one item over-claimed after the owner lowered its quantity), a `guests`-audience
+ * message, and the system notices claimers get when the owner edits a claimed item. Also owner-visible canaries, so a probe that returns nothing is caught.
  */
 final class CensusFixture
 {
@@ -64,6 +64,9 @@ final class CensusFixture
 
     public Item $plainItem;
 
+    /** Claimed 3 times over before the owner lowered its quantity to 1. */
+    public Item $overClaimedItem;
+
     public ListMember $pendingMember;
 
     public ListMember $guestMember;
@@ -91,14 +94,19 @@ final class CensusFixture
         $f->claimedItem = Item::factory()->create(['list_id' => $f->list->id, 'name' => self::CANARY_ITEM, 'quantity' => 1, 'position' => 1, 'url' => 'https://shop.example.test/teapot', 'notes' => null]);
         $f->partialItem = Item::factory()->create(['list_id' => $f->list->id, 'name' => 'Place setting', 'quantity' => 8, 'position' => 2, 'url' => 'https://shop.example.test/setting', 'notes' => null]);
         $f->plainItem = Item::factory()->create(['list_id' => $f->list->id, 'name' => 'Plain vase', 'quantity' => 1, 'position' => 3, 'url' => null, 'notes' => null]);
+        $f->overClaimedItem = Item::factory()->create(['list_id' => $f->list->id, 'name' => 'Mug set', 'quantity' => 3, 'position' => 4, 'url' => null, 'notes' => null]);
 
         app(ClaimItem::class)->handle($f->guest, $f->claimedItem, 1);
         app(ClaimItem::class)->handle($f->otherGuest, $f->partialItem, 3);
+        app(ClaimItem::class)->handle($f->guest, $f->overClaimedItem, 2);
+        app(ClaimItem::class)->handle($f->otherGuest, $f->overClaimedItem, 1);
         app(PostMessage::class)->handle($f->guest, $f->claimedItem, ['body' => self::GUESTS_SENTINEL.' I bought it']);
         app(PostMessage::class)->handle($f->otherGuest, $f->claimedItem, ['body' => self::CANARY_QUESTION, 'audience' => 'everyone']);
         app(PostMessage::class)->handle($f->owner, $f->claimedItem, ['body' => self::CANARY_ANSWER]);
         // The owner edits a claimed item: claimers get a guests-lane system notice.
         app(UpdateItem::class)->handle($f->owner, $f->claimedItem, ['notes' => 'Blue, please']);
+        // The owner lowers a quantity below what is claimed: the item stays over-claimed.
+        app(UpdateItem::class)->handle($f->owner, $f->overClaimedItem, ['quantity' => 1]);
 
         $f->guestsMessage = ItemMessage::query()->where('audience', MessageAudience::Guests->value)->whereNotNull('author_id')->sole();
 
@@ -117,6 +125,7 @@ final class CensusFixture
         $this->claimedItem = Item::query()->findOrFail($this->claimedItem->id);
         $this->partialItem = Item::query()->findOrFail($this->partialItem->id);
         $this->plainItem = Item::query()->findOrFail($this->plainItem->id);
+        $this->overClaimedItem = Item::query()->findOrFail($this->overClaimedItem->id);
         $this->pendingMember = ListMember::query()->findOrFail($this->pendingMember->id);
         $this->guestMember = ListMember::query()->findOrFail($this->guestMember->id);
         $this->guestsMessage = ItemMessage::query()->findOrFail($this->guestsMessage->id);

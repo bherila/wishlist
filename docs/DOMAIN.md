@@ -13,7 +13,7 @@ their results; they hold no business rules of their own.
 | `wish_lists` | ulid `id`, `title` (≤120), `occasion` (`birthday, christmas, wedding, baby_shower, mothers_day, fathers_day, anniversary, other`), `event_date`, `description` (≤2000), `linked_url` (https, ≤2048), `archived_at`. No owner column: ownership lives in members. |
 | `list_members` | `list_id`, `user_id` (null until a pending invite is applied), `email` (trimmed, lower-cased), `role` `owner\|guest`, `invited_by_id`, `invited_at`, `joined_at`, `removed_at`. Unique (`list_id`, `email`). A list can have several owners; every owner is owner-side and blind. |
 | `items` | ulid `id`, `list_id`, `name` (≤200), `url` (http/https), `price_estimate_cents`, `currency` (`USD`), `notes` (≤5000), `quantity` (≥1), `position`, soft deletes. |
-| `claims` | `item_id`, `user_id`, `quantity`, `created_at`. Unique (`item_id`, `user_id`). The sum per item never exceeds `items.quantity`. Releasing deletes the row. |
+| `claims` | `item_id`, `user_id`, `quantity`, `created_at`. Unique (`item_id`, `user_id`). No claim raises the sum per item past `items.quantity`, but an owner can lower the quantity below it (see Claiming). Releasing deletes the row. |
 | `item_messages` | ulid `id`, `item_id`, `author_id` (null for system notices), `audience` `guests\|everyone`, `body` (≤5000, plain text), `source` `web\|email\|api\|system`, `email_message_id` (unique), `created_at`. Immutable. |
 | `item_followers` | (`item_id`, `user_id`), `muted_at`. Claiming or posting follows an item; muting stops its email and push. |
 | `list_events` | Append-only audit: claimed, claim changed, released, item edited/deleted, member invited/resent/joined/removed. Never exposed to owners. |
@@ -103,6 +103,8 @@ Both the list and the card share `ListBase`:
 
 `author` is null for a system notice. `messages()` returns only the audiences the viewer may read. `message()` throws for a message outside them.
 
+`messages(item, before?, limit?)` (and `ListMessages`, input `before` and `limit`) returns `{ "messages": [...], "next_cursor": "01J…" | null }`: the newest page of up to 100 messages (`limit`, default and maximum 100), oldest first. Pass `next_cursor` back as `before` for the page of older messages; it is null when none are left. A `before` that is not a message the viewer may read on that item is a 422, the same for every such id.
+
 ### Member (`member()`, `members()`)
 
 ```json
@@ -147,6 +149,8 @@ Each Action is a plain class with a `handle()` method. It validates its input, a
 | sign-in | `ApplyPendingInvitations` (from `OAuthLoginController::afterSignIn`) | internal |
 
 **Claiming.** `ClaimItem` locks the item row (`SELECT … FOR UPDATE`), reads the other guests' total, and refuses with a 422 when the request would exceed `quantity`. So two guests racing for the last unit cannot both get it.
+
+**Over-claimed items.** The owner never sees claims, so nothing stops them lowering `quantity` below the claimed total. The item then stays over-claimed: guests see `available: 0` (never negative), a guest may always keep, lower or release their own claim, and only an increase is refused. The edit posts the usual claimer notice in the `guests` lane, which also gives the new numbers ("It now asks for 1, and 3 are claimed."). The owner's view is the same as for any edit.
 
 **Inviting.** `InviteMember` only records the member. If the address belongs to an account here, it binds that account (`invited`); otherwise the row stays `pending`. It then fires `InvitationRequested`. A listener sends the email and, for a pending row, asks the identity provider to admit the address (`docs/IDENTITY.md`). On sign-in, pending rows whose normalised address matches the provider-verified address are bound and joined. Invitations are limited per inviter and per list per day (`InvitationLimits`).
 

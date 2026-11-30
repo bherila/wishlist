@@ -191,7 +191,10 @@ export interface MessageThread {
   role: ListRole;
   list: Pick<ListBase, 'id' | 'title' | 'owners'>;
   item: OwnerItem | GuestItem;
+  /** The newest page of the conversation, oldest first. */
   messages: Message[];
+  /** Pass as `before` to load the page of older messages; null or absent when there are none. */
+  next_cursor?: Ulid | null;
   following: boolean;
   muted: boolean;
   /** Followers who would be emailed a new message, excluding the viewer. */

@@ -9,8 +9,10 @@ use App\Models\Item;
 use App\Models\ItemMessage;
 use App\Models\ListMember;
 use App\Models\WishList;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Collection;
+use Illuminate\Validation\ValidationException;
 
 /**
  * The owner-side projection, and the base every other projection extends. Everything here is
@@ -61,18 +63,32 @@ class OwnerProjection implements ListProjection
         ];
     }
 
-    public function messages(Item $item): array
+    public function messages(Item $item, ?string $before = null, int $limit = self::MESSAGE_PAGE): array
     {
-        return $item->messages()
-            ->whereIn('audience', array_map(fn (MessageAudience $a): string => $a->value, $this->viewer->readableAudiences()))
-            ->with('author')
-            ->orderBy('created_at')
-            ->orderBy('id')
-            ->limit(1000)
-            ->get()
-            ->map(fn (ItemMessage $message): array => $this->message($message))
-            ->values()
-            ->all();
+        $limit = max(1, min($limit, self::MESSAGE_PAGE));
+        $audiences = array_map(fn (MessageAudience $a): string => $a->value, $this->viewer->readableAudiences());
+        $query = $item->messages()->whereIn('audience', $audiences)->with('author');
+
+        if ($before !== null) {
+            // The cursor must be a message this viewer may read on this item; any other id is
+            // refused the same way, so a cursor never confirms a message outside the audiences.
+            $cursor = $item->messages()->whereIn('audience', $audiences)->whereKey($before)->first(['id', 'created_at']);
+            if ($cursor === null) {
+                throw ValidationException::withMessages(['before' => 'That cursor is not part of this conversation.']);
+            }
+            $query->where(fn ($q) => $q
+                ->where('created_at', '<', $cursor->created_at)
+                ->orWhere(fn ($q) => $q->where('created_at', $cursor->created_at)->where('id', '<', $cursor->id)));
+        }
+
+        // Newest first to take the window, then oldest first for the reader.
+        $rows = $query->orderByDesc('created_at')->orderByDesc('id')->limit($limit + 1)->get();
+        $page = $rows->take($limit)->reverse()->values();
+
+        return [
+            'messages' => $page->map(fn (ItemMessage $message): array => $this->message($message))->all(),
+            'next_cursor' => $rows->count() > $limit ? $page->first()?->id : null,
+        ];
     }
 
     public function message(ItemMessage $message): array
@@ -143,10 +159,33 @@ class OwnerProjection implements ListProjection
             'created_at' => $list->created_at->toJSON(),
             'updated_at' => $list->updated_at->toJSON(),
             'owners' => $this->owners(),
-            'item_count' => $list->items()->count(),
+            'item_count' => self::preloaded($list, 'items_count') ?? $list->items()->count(),
             // The people the list is shared with: active guest members, joined or not.
-            'member_count' => $list->activeMembers()->where('role', MemberRole::Guest->value)->count(),
+            'member_count' => self::preloaded($list, 'guest_members_count') ?? $list->activeMembers()->where('role', MemberRole::Guest->value)->count(),
         ];
+    }
+
+    /**
+     * Load what listFields() reads for many lists at once (Projections::dashboard): item and
+     * guest counts as aggregates, and the owners with their accounts. Nothing claim-side.
+     *
+     * @param  EloquentCollection<int, WishList>  $lists
+     */
+    public static function preloadCards(EloquentCollection $lists): void
+    {
+        $lists->loadCount([
+            'items',
+            'activeMembers as guest_members_count' => fn ($q) => $q->where('role', MemberRole::Guest->value),
+        ]);
+        $lists->load(['owners' => fn ($q) => $q->with('user')->orderBy('id')]);
+    }
+
+    /** An aggregate loaded onto the model, or null when it was not. */
+    protected static function preloaded(WishList $list, string $attribute): ?int
+    {
+        $attributes = $list->getAttributes();
+
+        return array_key_exists($attribute, $attributes) ? (int) $attributes[$attribute] : null;
     }
 
     /**
@@ -165,10 +204,12 @@ class OwnerProjection implements ListProjection
     /** @return array<int, array{id: int|null, name: string|null}> */
     protected function owners(): array
     {
-        return $this->viewer->list->owners()
-            ->with('user')
-            ->orderBy('id')
-            ->get()
+        $list = $this->viewer->list;
+        $owners = $list->relationLoaded('owners')
+            ? $list->owners
+            : $list->owners()->with('user')->orderBy('id')->get();
+
+        return $owners
             ->map(fn (ListMember $m): array => ['id' => $m->user_id, 'name' => $m->user?->name])
             ->values()
             ->all();

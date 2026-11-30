@@ -18,6 +18,24 @@ final class SuggestInvitees
 {
     public const LIMIT = 8;
 
+    /**
+     * The LIKE escape character, named in every pattern's ESCAPE clause. SQLite has no default
+     * escape, so `_` and `%` in a query would act as wildcards; and a backslash would have to be
+     * written differently in MySQL/MariaDB string literals, where it is itself an escape.
+     * `!` reads the same in every dialect.
+     */
+    private const LIKE_ESCAPE = '!';
+
+    /** Make `%`, `_` and the escape character match themselves in a LIKE pattern. */
+    private static function escapeLike(string $value): string
+    {
+        return strtr($value, [
+            self::LIKE_ESCAPE => self::LIKE_ESCAPE.self::LIKE_ESCAPE,
+            '%' => self::LIKE_ESCAPE.'%',
+            '_' => self::LIKE_ESCAPE.'_',
+        ]);
+    }
+
     /** @return list<string> */
     private function sharedTitles(User $actor, User $other): array
     {
@@ -58,15 +76,16 @@ final class SuggestInvitees
         }
 
         $pendingEmails = ListMember::query()->where('list_id', $list->id)->whereNull('removed_at')->pluck('email');
-        $escaped = addcslashes($query, '%_\\');
+        $escaped = self::escapeLike($query);
+        $like = "like ? escape '".self::LIKE_ESCAPE."'";
 
         return User::query()
             ->whereIn('id', $counts->keys())
             ->whereNotIn(DB::raw('lower(email)'), $pendingEmails)
-            ->when($query !== '', fn ($q) => $q->where(function ($q) use ($escaped): void {
-                $q->whereRaw('lower(name) like ?', [$escaped.'%'])
-                    ->orWhereRaw('lower(name) like ?', ['% '.$escaped.'%'])
-                    ->orWhereRaw('lower(email) like ?', [$escaped.'%']);
+            ->when($query !== '', fn ($q) => $q->where(function ($q) use ($escaped, $like): void {
+                $q->whereRaw("lower(name) {$like}", [$escaped.'%'])
+                    ->orWhereRaw("lower(name) {$like}", ['% '.$escaped.'%'])
+                    ->orWhereRaw("lower(email) {$like}", [$escaped.'%']);
             }))
             ->get()
             ->sortBy([fn (User $a, User $b): int => $counts[$b->id] <=> $counts[$a->id], fn (User $a, User $b): int => strcmp($a->name, $b->name)])

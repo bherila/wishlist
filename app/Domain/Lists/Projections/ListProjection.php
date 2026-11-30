@@ -14,6 +14,9 @@ use App\Models\WishList;
  */
 interface ListProjection
 {
+    /** The largest (and default) number of messages in one page of messages(). */
+    public const MESSAGE_PAGE = 100;
+
     /** @return array<string, mixed> */
     public function list(): array;
 
@@ -23,8 +26,14 @@ interface ListProjection
     /** @return array<string, mixed> */
     public function item(Item $item): array;
 
-    /** @return array<int, array<string, mixed>> */
-    public function messages(Item $item): array;
+    /**
+     * The newest window of the item's conversation that the viewer may read, oldest first. With
+     * `$before` (a message id from an earlier page's `next_cursor`), the window just before that
+     * message. `next_cursor` is null when nothing older is left.
+     *
+     * @return array{messages: array<int, array<string, mixed>>, next_cursor: string|null}
+     */
+    public function messages(Item $item, ?string $before = null, int $limit = self::MESSAGE_PAGE): array;
 
     /** @return array<string, mixed> */
     public function message(ItemMessage $message): array;

@@ -4,6 +4,7 @@ namespace App\Domain\Lists\Actions;
 
 use App\Domain\Lists\ListViewer;
 use App\Domain\Lists\Projections\Projections;
+use App\Domain\Lists\Validation\ListOpen;
 use App\Models\Item;
 use App\Models\User;
 use App\Models\WishList;
@@ -12,7 +13,7 @@ use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 
 /**
- * items.reorder: owners only. `item_ids` must be exactly the list's items, in the new order.
+ * items.reorder: owners only, on an open list. `item_ids` must be exactly the list's items, in the new order.
  * Returns the owner projection of the list.
  */
 final class ReorderItems
@@ -24,6 +25,7 @@ final class ReorderItems
     public function handle(User $actor, WishList $list, array $input): array
     {
         $viewer = ListViewer::for($actor, $list)->mustOwn();
+        ListOpen::ensure($list);
         $data = Validator::make($input, [
             'item_ids' => 'required|array|max:2000',
             'item_ids.*' => 'required|string|distinct|max:26',

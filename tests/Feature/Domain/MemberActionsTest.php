@@ -130,4 +130,45 @@ final class MemberActionsTest extends DomainTestCase
         $this->assertSame('guest', app(ShowList::class)->handle($newcomer, $this->list)['role']);
         $this->assertSame(0, app(ApplyPendingInvitations::class)->handle($newcomer, 'newcomer@example.test'));
     }
+
+    public function test_a_pending_owner_invitation_does_not_count_as_another_owner(): void
+    {
+        Event::fake([MemberRemoved::class]);
+        $pendingOwner = ListMember::factory()->owner()->create(['list_id' => $this->list->id, 'email' => 'co-owner@example.test']);
+        $self = ListMember::query()->where('user_id', $this->owner->id)->sole();
+
+        try {
+            app(RemoveMember::class)->handle($this->owner, $self);
+            $this->fail('The last bound owner was removed while only a pending owner invite remained.');
+        } catch (ValidationException $e) {
+            $this->assertArrayHasKey('member', $e->errors());
+        }
+        $this->assertNull($self->fresh()?->removed_at);
+
+        // Withdrawing the pending owner invite leaves the bound owner, so it is allowed.
+        app(RemoveMember::class)->handle($this->owner, $pendingOwner);
+        $this->assertNotNull($pendingOwner->fresh()?->removed_at);
+
+        // With a second bound owner, either may step down.
+        $coOwner = User::factory()->create();
+        ListMember::factory()->forUser($coOwner)->owner()->create(['list_id' => $this->list->id]);
+        app(RemoveMember::class)->handle($this->owner, $self->fresh() ?? $self);
+        $this->assertNotNull($self->fresh()?->removed_at);
+    }
+
+    public function test_suggestion_search_treats_underscore_percent_and_bang_literally(): void
+    {
+        $other = WishList::factory()->ownedBy($this->owner)->create();
+        $people = [];
+        foreach (['a_b%c!d@example.test', 'axbyc!d@example.test', 'aybzzzc!d@example.test', 'a_b%cxd@example.test'] as $i => $email) {
+            $people[$email] = User::factory()->create(['name' => "Person {$i}", 'email' => $email]);
+            ListMember::factory()->forUser($people[$email])->create(['list_id' => $other->id]);
+        }
+        $ids = fn (string $query): array => array_column(app(SuggestInvitees::class)->handle($this->owner, $this->list, ['query' => $query]), 'user_id');
+
+        $this->assertEqualsCanonicalizing([$people['a_b%c!d@example.test']->id, $people['a_b%cxd@example.test']->id], $ids('a_b'), '`_` must not match any character.');
+        $this->assertEqualsCanonicalizing([$people['a_b%c!d@example.test']->id, $people['a_b%cxd@example.test']->id], $ids('a_b%c'), '`%` must not match any run.');
+        $this->assertSame([$people['a_b%c!d@example.test']->id], $ids('a_b%c!d'), '`!` must match itself.');
+        $this->assertSame([], $ids('a%c'));
+    }
 }

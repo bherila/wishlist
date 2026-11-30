@@ -10,7 +10,8 @@ use App\Models\User;
 
 /**
  * When an owner edits or deletes a claimed item, the claimers hear about it in the `guests`
- * lane as a system message. The owner sees nothing different.
+ * lane as a system message. The owner sees nothing different. Lowering the quantity below the
+ * claimed total is an edit like any other, and the notice also gives the new numbers.
  */
 final class ClaimerNotice
 {
@@ -30,6 +31,14 @@ final class ClaimerNotice
         $body = $change === ItemChangedAfterClaim::DELETED
             ? sprintf('%s removed this item after you claimed it.', $editor->name)
             : sprintf('%s changed this item after you claimed it.', $editor->name);
+        if ($change === ItemChangedAfterClaim::UPDATED) {
+            // The owner lowered the quantity below what is claimed: say so, so the claimers
+            // can sort out who puts theirs back. The owner never sees this lane.
+            $claimed = (int) $item->claims()->sum('quantity');
+            if ($claimed > $item->quantity) {
+                $body .= sprintf(' It now asks for %d, and %d are claimed.', $item->quantity, $claimed);
+            }
+        }
 
         $notice = new ItemMessage([
             'item_id' => $item->id,
