@@ -175,7 +175,7 @@ The listeners are in `app/Listeners/Lists`, registered by event discovery
 |---|---|---|
 | `MessagePosted` | `SendMessageNotifications` (queued) | `ThreadMessageMail` to each follower that `MessageRecipients`, the mail `RecipientPolicy` and `ListViewer::canRead()` all allow, each with its own Reply-To token and one-click unsubscribe; `MessagePush` through `SendsPush` with `AudiencePushPolicy`. |
 | `InvitationRequested` | `SendInvitation` (queued) | Account here: `InvitationMail` (co-owner copy for an owner) and `InvitationPush`. No account: the provider invitation (`docs/IDENTITY.md`); its state is on the member row (`provider_invitation_*`). |
-| `ItemAdded` | `QueueNewItemsAnnouncement` | Schedules `AnnounceNewItems`, one digest per list 10 minutes out, to joined guests who turned "new items" on. |
+| `ItemAdded` | `QueueNewItemsAnnouncement` | Schedules `AnnounceNewItems`, one digest per list 10 minutes out, to joined guests who turned "new items" on. Each guest's sent-marker (`notification_deliveries`, per channel) is written after their send, and the list's marker only after everyone is handled, so a retry after a failure tells the rest and nobody twice. |
 | `MemberRemoved` | `RevokeRemovedMemberReplyTokens` (sync), `RevokeProviderInvitation` (queued) | Reply addresses for that list stop at once; a pending provider invitation is revoked. |
 | `ItemClaimed`, `ItemReleased` | none | A claim notifies nobody: never an owner, and not co-guests either (they see it on the list). |
 | `ItemChangedAfterClaim` | none | The notice is a message and goes out once, through `MessagePosted`. |
