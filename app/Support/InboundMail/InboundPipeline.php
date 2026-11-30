@@ -24,10 +24,15 @@ use Throwable;
  *  6. hand it to the ReplyHandler in the token's audience (`everyone` for an owner).
  *
  * Every outcome is recorded on the `inbound_emails` row, and the message is never
- * handed to the handler twice.
+ * handed to the handler twice for one outcome. A row left in `processing` by a worker that
+ * died is picked up again once it is STALE_PROCESSING_SECONDS old; the handler is idempotent
+ * per Message-ID, so a reply posted just before the crash is not posted again.
  */
 final class InboundPipeline
 {
+    /** A row still `processing` after this long belongs to a worker that died. */
+    public const STALE_PROCESSING_SECONDS = 300;
+
     public function __construct(
         private readonly ReplyAddress $replyAddress,
         private readonly AutoReplyDetector $autoReplies,
@@ -57,8 +62,15 @@ final class InboundPipeline
         }
         $messageIdHash = $messageId === null ? null : hash('sha256', strtolower($messageId));
 
-        if ($this->isDuplicate($message, $messageIdHash)) {
-            return InboundStatus::Duplicate;
+        $existing = $this->existing($message, $messageIdHash);
+        if ($existing !== null) {
+            $row = $this->resume($existing);
+            if ($row === null) {
+                return InboundStatus::Duplicate;
+            }
+            Log::notice('inbound-mail: resuming interrupted processing', ['inbound_email_id' => $row->id]);
+
+            return $this->continue($row, $message, $tooLarge, $unparseable);
         }
 
         try {
@@ -77,6 +89,11 @@ final class InboundPipeline
             return InboundStatus::Duplicate;
         }
 
+        return $this->continue($row, $message, $tooLarge, $unparseable);
+    }
+
+    private function continue(InboundEmail $row, InboundMessage $message, bool $tooLarge, bool $unparseable): InboundStatus
+    {
         if ($tooLarge) {
             return $this->finish($row, InboundStatus::DroppedTooLarge);
         }
@@ -96,11 +113,26 @@ final class InboundPipeline
     /**
      * Post a held reply once its bound recipient confirms it. Returns the new status,
      * or the current one when the row is not a held reply that can still be posted.
+     *
+     * The row is claimed with one conditional UPDATE (held → processing) before anything
+     * else, so of two confirmations racing, exactly one posts. A release whose worker died
+     * after claiming (processing, already processed once, and stale) can be confirmed again.
      */
     public function releaseHeld(InboundEmail $row): InboundStatus
     {
+        $claimed = InboundEmail::query()
+            ->whereKey($row->id)
+            ->whereNotNull('raw_message')
+            ->where(fn ($query) => $query
+                ->where('status', InboundStatus::Held->value)
+                ->orWhere(fn ($q) => $q
+                    ->where('status', InboundStatus::Processing->value)
+                    ->whereNotNull('processed_at')
+                    ->where('updated_at', '<=', $this->staleBefore())))
+            ->update(['status' => InboundStatus::Processing->value, 'updated_at' => now()]);
+        $row->refresh();
         $raw = $row->rawMessage();
-        if ($row->status !== InboundStatus::Held || $raw === null) {
+        if ($claimed !== 1 || $raw === null) {
             return $row->status;
         }
 
@@ -182,13 +214,35 @@ final class InboundPipeline
         return $this->finish($row, InboundStatus::Posted);
     }
 
-    private function isDuplicate(InboundMessage $message, ?string $messageIdHash): bool
+    /** The row already recorded for this message (same source id, or same Message-ID), if any. */
+    private function existing(InboundMessage $message, ?string $messageIdHash): ?InboundEmail
     {
         return InboundEmail::query()
             ->where(fn ($query) => $query
                 ->where(fn ($q) => $q->where('source', $message->source)->where('source_id', mb_substr($message->sourceId, 0, 191)))
                 ->when($messageIdHash !== null, fn ($q) => $q->orWhere('message_id_hash', $messageIdHash)))
-            ->exists();
+            ->orderBy('id')
+            ->first();
+    }
+
+    /**
+     * Take over a row a dead worker left in `processing`: one conditional UPDATE, so only one
+     * poll resumes it. Null when the row is finished, or another worker may still be on it.
+     */
+    private function resume(InboundEmail $row): ?InboundEmail
+    {
+        $claimed = InboundEmail::query()
+            ->whereKey($row->id)
+            ->where('status', InboundStatus::Processing->value)
+            ->where('updated_at', '<=', $this->staleBefore())
+            ->update(['updated_at' => now()]);
+
+        return $claimed === 1 ? $row->refresh() : null;
+    }
+
+    private function staleBefore(): CarbonImmutable
+    {
+        return CarbonImmutable::now()->subSeconds(self::STALE_PROCESSING_SECONDS);
     }
 
     private function finish(InboundEmail $row, InboundStatus $status, ?string $reason = null): InboundStatus

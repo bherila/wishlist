@@ -80,6 +80,11 @@ final class RouteThrottleCensusTest extends TestCase
         'push.subscriptions.create' => 'push-subscriptions',
         'push.subscriptions.delete' => 'push-subscriptions',
         'notifications.preferences.update' => 'notification-preferences',
+        'mail.held-replies.show' => 'held-replies',
+        'mail.held-replies.confirm' => 'held-replies',
+        'mail.unsubscribe.show' => 'mail-unsubscribe',
+        'mail.unsubscribe' => 'mail-unsubscribe',
+        'members.invitation.show' => 'invitation-links',
     ];
 
     /**

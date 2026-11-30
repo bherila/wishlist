@@ -1,0 +1,181 @@
+<?php
+
+namespace App\Listeners\Lists;
+
+use App\Domain\Lists\AudiencePushPolicy;
+use App\Domain\Lists\Events\InvitationRequested;
+use App\Domain\Lists\Invitations\ProviderInvitationStatus;
+use App\Domain\Lists\MessageAudience;
+use App\Domain\Lists\Occasion;
+use App\Domain\Lists\Push\InvitationPush;
+use App\Mail\Data\InvitationData;
+use App\Mail\InvitationMail;
+use App\Models\ListMember;
+use App\Models\NotificationPreference;
+use App\Models\User;
+use App\Models\WishList;
+use App\Push\NotificationType;
+use App\Push\SendsPush;
+use BWH\Auth\OAuth\Invitations\ApplicationInvitationConflict;
+use BWH\Auth\OAuth\Invitations\ApplicationInvitationError;
+use BWH\Auth\OAuth\Invitations\ApplicationInvitationException;
+use BWH\Auth\OAuth\Invitations\ApplicationInvitationNotFound;
+use BWH\Auth\OAuth\Invitations\ApplicationInvitationRateLimited;
+use BWH\Auth\OAuth\Invitations\ApplicationInvitations;
+use BWH\Auth\OAuth\Invitations\ApplicationInvitationUnavailable;
+use BWH\Auth\OAuth\Invitations\IssuedInvitation;
+use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Queue\InteractsWithQueue;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
+use InvalidArgumentException;
+
+/**
+ * Delivers an invitation the domain recorded (InviteMember, ResendInvitation).
+ *
+ * - **The invitee has an account here:** InvitationMail (the co-owner copy for an owner) and an
+ *   invitation push, each if their notification preferences allow it.
+ * - **No account yet:** ask the identity provider to admit the address
+ *   (`ApplicationInvitations`, docs/IDENTITY.md), which emails the sign-up link. The returned
+ *   link is a bearer credential: it is stored encrypted on the member row, shown only to the
+ *   person who asked (MemberInvitationController), and never logged.
+ *
+ * A provider that is unavailable, rate limited or busy leaves the row `retrying` and the job is
+ * released to try again; after the last attempt it is `failed`, and a resend tries again. A
+ * refusal that retrying cannot fix (misconfiguration, an ineligible inviter) is `failed` at once.
+ */
+final class SendInvitation implements ShouldQueue
+{
+    use InteractsWithQueue;
+
+    /** Attempts against an unavailable provider, `BACKOFF` seconds apart. */
+    public const ATTEMPTS = 4;
+
+    public const BACKOFF = [60, 300, 900];
+
+    public int $tries = self::ATTEMPTS;
+
+    public function __construct(
+        private readonly ApplicationInvitations $invitations,
+        private readonly SendsPush $push,
+    ) {}
+
+    public function handle(InvitationRequested $event): void
+    {
+        $member = ListMember::query()->with(['list', 'user'])->find($event->member->id);
+        $inviter = User::query()->find($event->inviter->id);
+        if ($member === null || $inviter === null || $member->removed_at !== null || $member->joined_at !== null) {
+            return;
+        }
+
+        if ($member->user !== null) {
+            $this->notifyAccount($member, $member->user, $member->list, $inviter, $event->note);
+
+            return;
+        }
+
+        $this->askProvider($member, $inviter);
+    }
+
+    private function notifyAccount(ListMember $member, User $invitee, WishList $list, User $inviter, ?string $note): void
+    {
+        $preferences = NotificationPreference::forUser($invitee);
+
+        if ($preferences->wants(NotificationType::Invitations, 'email')) {
+            Mail::queue(new InvitationMail(new InvitationData(
+                inviterName: $inviter->name,
+                inviteeEmail: $invitee->email,
+                listTitle: $list->title,
+                occasionLabel: self::occasionLabel($list->occasion),
+                listUrl: route('lists.show', $list->id),
+                eventDateLabel: $list->event_date?->format('F j, Y'),
+                itemCount: $list->items()->count(),
+                note: $note,
+                inviteeIsOwner: $member->isOwner(),
+            )));
+        }
+
+        // SendsPush checks the push switch; the policy re-checks they are on the list.
+        $this->push->toUsers([$invitee], (new InvitationPush($list, $inviter))->toPushMessage(), new AudiencePushPolicy($list, MessageAudience::Everyone));
+    }
+
+    private function askProvider(ListMember $member, User $inviter): void
+    {
+        if ($inviter->oauth_subject === null) {
+            $this->record($member, ProviderInvitationStatus::Failed, 'inviter_not_bound');
+
+            return;
+        }
+
+        try {
+            $issued = $this->issue($member, $inviter->oauth_subject);
+        } catch (ApplicationInvitationUnavailable|ApplicationInvitationRateLimited|ApplicationInvitationConflict $busy) {
+            $retry = $this->attempts() < self::ATTEMPTS;
+            $this->record($member, $retry ? ProviderInvitationStatus::Retrying : ProviderInvitationStatus::Failed, $busy->error->value);
+            Log::warning('invitations: provider unavailable', ['member_id' => $member->id, 'error' => $busy->error->value, 'will_retry' => $retry]);
+            if ($retry) {
+                $this->release($busy->retryAfter ?? self::BACKOFF[min($this->attempts(), count(self::BACKOFF)) - 1]);
+            }
+
+            return;
+        } catch (ApplicationInvitationException $refused) {
+            $this->record($member, ProviderInvitationStatus::Failed, $refused->error->value);
+            Log::warning('invitations: provider refused', ['member_id' => $member->id, 'error' => $refused->error->value]);
+
+            return;
+        } catch (InvalidArgumentException) {
+            $this->record($member, ProviderInvitationStatus::Failed, ApplicationInvitationError::InvalidRequest->value);
+
+            return;
+        }
+
+        $member->forceFill([
+            'provider_invitation_id' => $issued->id,
+            'provider_invitation_link' => $issued->link(),
+            'provider_invitation_actor_id' => $inviter->id,
+            'provider_invitation_status' => $issued->emailSent ? ProviderInvitationStatus::Sent : ProviderInvitationStatus::LinkOnly,
+            'provider_invitation_error' => null,
+            'provider_invitation_attempted_at' => now(),
+        ])->save();
+    }
+
+    /** Resend the provider's pending invitation when there is one, else create one. */
+    private function issue(ListMember $member, string $actorSubject): IssuedInvitation
+    {
+        if ($member->provider_invitation_id !== null) {
+            try {
+                return $this->invitations->resend($actorSubject, $member->provider_invitation_id);
+            } catch (ApplicationInvitationNotFound|ApplicationInvitationConflict $gone) {
+                // Revoked, accepted elsewhere, or unknown: a new invitation supersedes it.
+                if ($gone->error === ApplicationInvitationError::ConcurrentInvitation) {
+                    throw $gone;
+                }
+            }
+        }
+
+        return $this->invitations->create($actorSubject, $member->email);
+    }
+
+    private function record(ListMember $member, ProviderInvitationStatus $status, string $error): void
+    {
+        $member->forceFill([
+            'provider_invitation_status' => $status,
+            'provider_invitation_error' => mb_substr($error, 0, 64),
+            'provider_invitation_attempted_at' => now(),
+        ])->save();
+    }
+
+    private static function occasionLabel(Occasion $occasion): string
+    {
+        return match ($occasion) {
+            Occasion::Birthday => 'Birthday',
+            Occasion::Christmas => 'Christmas',
+            Occasion::Wedding => 'Wedding registry',
+            Occasion::BabyShower => 'Baby shower',
+            Occasion::MothersDay => "Mother's Day",
+            Occasion::FathersDay => "Father's Day",
+            Occasion::Anniversary => 'Anniversary',
+            Occasion::Other => 'Wish list',
+        };
+    }
+}

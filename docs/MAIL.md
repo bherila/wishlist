@@ -67,7 +67,15 @@ take plain data (`App\Mail\Data\*`), never models, and both queue.
   `app(ReplyAddress::class)->issue(new ReplySubject('item', $item->id), $user->id, $audience)->address`.
 
 Send it with `Mail::queue(new ThreadMessageMail($data, $recipient))`: the mailable sets
-its own To, so do not also call `Mail::to()`.
+its own To, so do not also call `Mail::to()`. `App\Listeners\Lists\SendMessageNotifications`
+does this for every posted message (docs/DOMAIN.md, "Events"); `App\Domain\Lists\Mail\ThreadMessages`
+builds the data and each recipient's links.
+
+The unsubscribe URL is `URL::signedRoute('mail.unsubscribe.show', [item, user])`:
+`GET /mail/unsubscribe/{item}/{user}` shows a button (a scanner following the link changes
+nothing), and `POST` to the same URL mutes the item for that person. The POST is exempt from
+CSRF because a mail client's one-click request carries no token; the signature is the
+credential. Both carry `throttle:mail-unsubscribe`.
 
 ## Receiving replies
 
@@ -93,7 +101,11 @@ People answer a thread email by replying to it. The pieces live in
    `inbound-mail:poll` runs every minute from the scheduler with `withoutOverlapping`.
 3. **The pipeline** (`InboundPipeline`), in order:
    1. dedupe on (source, source id) and on Message-ID, recording the message in
-      `inbound_emails` with the raw message;
+      `inbound_emails` with the raw message. A row still `processing` after five minutes
+      (`STALE_PROCESSING_SECONDS`) was left by a worker that died: the next delivery of the
+      message resumes it rather than dropping it as a duplicate, and the handler's
+      idempotency per Message-ID keeps a reply posted just before the crash from posting
+      twice;
    2. drop auto-replies and bounces (`AutoReplyDetector`: `Auto-Submitted` other than
       `no`, `X-Autoreply`/`X-Autorespond`, `Precedence: auto_reply|junk`, a null
       `Return-Path`, `multipart/report`, mailer-daemon senders);
@@ -102,7 +114,8 @@ People answer a thread email by replying to it. The pieces live in
       normalising, and, when `MAIL_INBOUND_TRUSTED_AUTHSERV_ID` is set, the mailbox
       host's own `Authentication-Results` must say `dmarc=pass`. Otherwise the message is
       **held**, and `Contracts\HeldReplyNotifier` tells the bound address (never the
-      `From` address); the recipient's confirmation calls `releaseHeld()`. Set
+      `From` address); the recipient's confirmation calls `releaseHeld()`, which claims the
+      row with one conditional UPDATE (held → processing), so two confirmations post once. Set
       `MAIL_INBOUND_TRUSTED_AUTHSERV_ID` only for a host that strips or overrides incoming
       `Authentication-Results` claiming its id (SECURITY.md, "Inbound mail");
    5. extract the reply (`ReplyTextExtractor`): text/plain first, then HTML converted to
@@ -121,15 +134,26 @@ People answer a thread email by replying to it. The pieces live in
 
 ### Binding the domain
 
-`App\Providers\InboundMailServiceProvider` binds safe defaults with `bindIf`; the domain
-binds its own in its provider's `register()`:
+`App\Providers\InboundMailServiceProvider` binds safe defaults with `bindIf`;
+`App\Providers\ListNotificationsServiceProvider` binds the domain's adapters
+(`App\Domain\Lists\Mail`) in its `register()`:
 
 | Interface | Default | The domain binds |
 |---|---|---|
-| `Support\InboundMail\Contracts\ReplyHandler` | `LoggingReplyHandler` (logs, posts nothing) | an adapter that calls `PostMessage` |
-| `Support\InboundMail\Contracts\ReplyParticipants` | `UserReplyParticipants` (`users.email`; nobody owner-side) | `ListViewer`-backed: owner-side means an owner of the item's list |
-| `Support\InboundMail\Contracts\HeldReplyNotifier` | `LoggingHeldReplyNotifier` | a mail with a signed confirm link to the bound address, rate limited per recipient |
-| `Mail\Recipients\FollowerDirectory` | `NoFollowers` | `item_followers` + `list_members` + `notification_preferences` |
+| `Support\InboundMail\Contracts\ReplyHandler` | `LoggingReplyHandler` (logs, posts nothing) | `PostEmailedReply`: calls `PostMessage`; a no-op for a message it already posted (a resumed delivery) |
+| `Support\InboundMail\Contracts\ReplyParticipants` | `UserReplyParticipants` (`users.email`; nobody owner-side) | `ListReplyParticipants`: owner-side means `ListViewer` says owner of the item's list; a disabled account has no bound address |
+| `Support\InboundMail\Contracts\HeldReplyNotifier` | `LoggingHeldReplyNotifier` | `EmailHeldReplyNotifier`: `HeldReplyMail` to the bound address with a signed link valid 7 days, at most 5 per recipient per hour |
+| `Mail\Recipients\FollowerDirectory` | `NoFollowers` | `ListFollowerDirectory`: `item_followers` + `list_members` + `notification_preferences` |
+
+The same provider revokes an item's reply addresses when it is deleted (`Item::deleted`), and
+`App\Listeners\Lists\RevokeRemovedMemberReplyTokens` revokes a removed member's addresses for
+that list, synchronously.
+
+**Confirming a held reply.** The link opens `GET /mail/held-replies/{id}` (`signed`,
+`throttle:held-replies`, no session), which shows the reply and changes nothing, so a mail
+scanner that follows links cannot post it. Its button POSTs to the same signed URL with the
+page's CSRF token, and `InboundPipeline::releaseHeld()` posts it at most once. The id is
+looked up after the signature check, so an unsigned request cannot tell which ids exist.
 
 A `PostMessage` adapter is a few lines:
 

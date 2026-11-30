@@ -181,6 +181,62 @@ final class InboundPipelineTest extends TestCase
         $this->assertCount(1, $this->posted);
     }
 
+    public function test_a_row_left_processing_by_a_dead_worker_is_resumed_not_dropped(): void
+    {
+        $issued = $this->issue(Audience::Guests);
+        $message = $this->fixture('gmail-reply.eml', $issued, 'INBOX:7');
+        $this->interruptedRow($message, minutesAgo: 10);
+
+        $this->assertSame(InboundStatus::Posted, $this->pipeline()->process($message));
+
+        $this->assertCount(1, $this->posted);
+        $this->assertSame(InboundStatus::Posted, InboundEmail::query()->sole()->status);
+        // Finished now: the next delivery of the same message is a plain duplicate.
+        $this->assertSame(InboundStatus::Duplicate, $this->pipeline()->process($message));
+        $this->assertCount(1, $this->posted);
+    }
+
+    public function test_a_row_another_worker_is_still_processing_is_left_alone(): void
+    {
+        $issued = $this->issue(Audience::Guests);
+        $message = $this->fixture('gmail-reply.eml', $issued, 'INBOX:8');
+        $this->interruptedRow($message, minutesAgo: 1);
+
+        $this->assertSame(InboundStatus::Duplicate, $this->pipeline()->process($message));
+        $this->assertSame([], $this->posted);
+        $this->assertSame(InboundStatus::Processing, InboundEmail::query()->sole()->status);
+    }
+
+    public function test_two_confirmations_of_one_held_reply_post_it_once(): void
+    {
+        $issued = $this->issue(Audience::Guests);
+        $this->pipeline()->process($this->fixture('forged-from.eml', $issued));
+        // Two requests, each holding its own copy of the row read while it was still held.
+        $first = InboundEmail::query()->sole();
+        $second = InboundEmail::query()->sole();
+
+        $this->assertSame(InboundStatus::Posted, $this->pipeline()->releaseHeld($first));
+        $this->assertSame(InboundStatus::Posted, $this->pipeline()->releaseHeld($second));
+
+        $this->assertCount(1, $this->posted);
+    }
+
+    public function test_a_release_whose_worker_died_can_be_confirmed_again_once_stale(): void
+    {
+        $issued = $this->issue(Audience::Guests);
+        $this->pipeline()->process($this->fixture('forged-from.eml', $issued));
+        $row = InboundEmail::query()->sole();
+        // Claimed for release (held → processing), then the worker died.
+        InboundEmail::query()->whereKey($row->id)->update(['status' => InboundStatus::Processing->value, 'updated_at' => now()]);
+
+        $this->assertSame(InboundStatus::Processing, $this->pipeline()->releaseHeld($row));
+        $this->assertSame([], $this->posted);
+
+        $this->travel(InboundPipeline::STALE_PROCESSING_SECONDS + 1)->seconds();
+        $this->assertSame(InboundStatus::Posted, $this->pipeline()->releaseHeld($row));
+        $this->assertCount(1, $this->posted);
+    }
+
     public function test_a_held_reply_whose_token_was_revoked_is_not_released(): void
     {
         $issued = $this->issue(Audience::Guests);
@@ -307,6 +363,25 @@ final class InboundPipelineTest extends TestCase
         $this->command('inbound-mail:prune')->assertSuccessful();
         $this->assertSame(0, InboundEmail::query()->count());
         $this->assertSame(0, ReplyToken::query()->count());
+    }
+
+    /** The row a poll records before handing the message on, left behind by a worker that died. */
+    private function interruptedRow(InboundMessage $message, int $minutesAgo): InboundEmail
+    {
+        $messageId = $message->messageId();
+        $row = InboundEmail::query()->create([
+            'source' => $message->source,
+            'source_id' => $message->sourceId,
+            'message_id_hash' => $messageId === null ? null : hash('sha256', strtolower($messageId)),
+            'message_id' => $messageId,
+            'from_address' => $message->fromAddress(),
+            'status' => InboundStatus::Processing,
+            'raw_message' => InboundEmail::encodeRaw($message->raw),
+            'received_at' => now(),
+        ]);
+        InboundEmail::query()->whereKey($row->id)->update(['created_at' => now()->subMinutes($minutesAgo), 'updated_at' => now()->subMinutes($minutesAgo)]);
+
+        return $row;
     }
 
     private function postedReply(int $index): AcceptedReply

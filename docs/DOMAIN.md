@@ -168,6 +168,21 @@ All events dispatch after the transaction commits. The domain defines and fires 
 | `ItemAdded` | `item`, `owner` | For "new items on shared lists". |
 | `MemberRemoved` | `member`, `remover` | Rotate the member's reply tokens, and revoke a pending provider invitation. |
 
+The listeners are in `app/Listeners/Lists`, registered by event discovery
+(`tests/Feature/Lists/ListenerRegistrationTest.php` pins each event's listeners, once):
+
+| Event | Listener | Does |
+|---|---|---|
+| `MessagePosted` | `SendMessageNotifications` (queued) | `ThreadMessageMail` to each follower that `MessageRecipients`, the mail `RecipientPolicy` and `ListViewer::canRead()` all allow, each with its own Reply-To token and one-click unsubscribe; `MessagePush` through `SendsPush` with `AudiencePushPolicy`. |
+| `InvitationRequested` | `SendInvitation` (queued) | Account here: `InvitationMail` (co-owner copy for an owner) and `InvitationPush`. No account: the provider invitation (`docs/IDENTITY.md`); its state is on the member row (`provider_invitation_*`). |
+| `ItemAdded` | `QueueNewItemsAnnouncement` | Schedules `AnnounceNewItems`, one digest per list 10 minutes out, to joined guests who turned "new items" on. |
+| `MemberRemoved` | `RevokeRemovedMemberReplyTokens` (sync), `RevokeProviderInvitation` (queued) | Reply addresses for that list stop at once; a pending provider invitation is revoked. |
+| `ItemClaimed`, `ItemReleased` | none | A claim notifies nobody: never an owner, and not co-guests either (they see it on the list). |
+| `ItemChangedAfterClaim` | none | The notice is a message and goes out once, through `MessagePosted`. |
+
+Every listener respects `notification_preferences` per channel: the mail side checks the email
+switch, and `SendsPush` the push switch.
+
 ## The owner-blind census
 
 `tests/Feature/Privacy/OwnerBlindCensusTest.php` seeds a list with sentinel claims, a sentinel `guests` message and a claimer notice (`tests/Support/OwnerSurfaces/CensusFixture.php`). It then runs every owner-reachable surface as an owner and scans everything returned (JSON, HTML, headers, rendered mail) for the sentinels and for claim vocabulary. Each surface must also contain owner-visible canaries, which proves the probe actually reached the list. A second test makes a round of guest activity and asserts that every owner surface is byte-identical before and after.
@@ -178,7 +193,17 @@ Surfaces are discovered, not listed by hand. `tests/Support/OwnerSurfaces/Source
 - every domain Action;
 - every `ListProjection` method;
 - every Mailable;
-- every Notification.
+- every Notification;
+- every push payload (`App\Push\PushPayload`), event listener (`app/Listeners`) and queued job
+  (`app/Jobs`). Their probes replay the census list's messages, invitations and new items with
+  mail faked and a push device for everyone, and scan only what reached the owners
+  (`tests/Support/OwnerSurfaces/OwnerInbox.php`).
+
+`tests/Feature/Privacy/OwnerNotificationFlowTest.php` runs the whole path through the queue:
+owners who follow every item with every notification on, while guests claim, put back, post in
+the family-only lane on the web and by email reply, and the owner edits and deletes claimed
+items. The owners' mailbox and push devices must stay empty, and a later question to the owner
+must reach them carrying none of it.
 
 Every discovered key must be classified in `tests/Support/OwnerSurfaces/Registrations/` as one of:
 

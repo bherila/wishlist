@@ -1,0 +1,148 @@
+<?php
+
+namespace Tests\Feature\Lists;
+
+use App\Domain\Lists\Actions\InviteMember;
+use App\Domain\Lists\Actions\RemoveMember;
+use App\Domain\Lists\Actions\ResendInvitation;
+use App\Domain\Lists\Invitations\ProviderInvitationStatus;
+use App\Mail\InvitationMail;
+use App\Models\ListMember;
+use App\Models\NotificationPreference;
+use BWH\Auth\OAuth\Invitations\ApplicationInvitationError;
+use BWH\Auth\Testing\FakeApplicationInvitations;
+use Illuminate\Log\Events\MessageLogged;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Mail;
+use Tests\Support\RecordingPushTransport;
+
+/** InvitationRequested → an email (account here) or a provider invitation (no account yet). */
+final class InvitationDeliveryTest extends WiringTestCase
+{
+    private FakeApplicationInvitations $provider;
+
+    /** @var list<string> */
+    private array $logged = [];
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Mail::fake();
+        $this->provider = FakeApplicationInvitations::swap($this->app);
+        Event::listen(MessageLogged::class, function (MessageLogged $log): void {
+            $this->logged[] = $log->message.' '.json_encode($log->context);
+        });
+    }
+
+    public function test_someone_with_an_account_gets_the_invitation_email_and_push(): void
+    {
+        $newcomer = $this->person('Nell New', 'nell@example.test');
+        $push = RecordingPushTransport::install($this->app, $newcomer);
+
+        app(InviteMember::class)->handle($this->owner, $this->list, ['email' => 'Nell@Example.test', 'note' => 'Hope you can come']);
+
+        Mail::assertQueued(InvitationMail::class, fn (InvitationMail $m): bool => $m->hasTo('nell@example.test')
+            && ! $m->data->inviteeIsOwner && $m->data->note === 'Hope you can come' && $m->data->inviterName === 'Olive Owner'
+            && $m->data->listUrl === route('lists.show', $this->list->id) && $m->data->occasionLabel === 'Birthday');
+        $this->assertSame('Olive Owner invited you to Birthday list', $push->to($newcomer)[0]['title']);
+        $this->provider->assertNothingRequested();
+    }
+
+    public function test_a_co_owner_gets_the_owner_copy(): void
+    {
+        $this->person('Cora Coowner', 'cora@example.test');
+
+        app(InviteMember::class)->handle($this->owner, $this->list, ['email' => 'cora@example.test', 'role' => 'owner']);
+
+        Mail::assertQueued(InvitationMail::class, fn (InvitationMail $m): bool => $m->data->inviteeIsOwner);
+    }
+
+    public function test_the_invitation_email_respects_the_preference(): void
+    {
+        $quiet = $this->person('Quinn Quiet', 'quinn@example.test');
+        NotificationPreference::forUser($quiet)->forceFill(['invitations_email' => false])->save();
+
+        app(InviteMember::class)->handle($this->owner, $this->list, ['email' => 'quinn@example.test']);
+
+        Mail::assertNothingQueued();
+    }
+
+    public function test_someone_without_an_account_is_invited_by_the_provider_and_only_the_inviter_sees_the_link(): void
+    {
+        $member = app(InviteMember::class)->handle($this->owner, $this->list, ['email' => 'pending@example.test']);
+
+        $this->provider->assertCreated('pending@example.test', actor: 'sub'.$this->owner->id);
+        Mail::assertNothingQueued();
+        $row = ListMember::query()->findOrFail((int) $member['id']);
+        $this->assertSame(ProviderInvitationStatus::Sent, $row->provider_invitation_status);
+        $this->assertSame(1, $row->provider_invitation_id);
+        $link = (string) $row->provider_invitation_link;
+        $this->assertStringStartsWith(FakeApplicationInvitations::LINK_BASE, $link);
+
+        // Encrypted at rest, hidden from serialization, never logged.
+        $stored = (string) DB::table('list_members')->where('id', $row->id)->value('provider_invitation_link');
+        $this->assertStringNotContainsString($link, $stored);
+        $this->assertArrayNotHasKey('provider_invitation_link', $row->toArray());
+        $this->assertStringNotContainsString($link, json_encode($member, JSON_UNESCAPED_SLASHES) ?: '');
+        $this->assertStringNotContainsString($link, implode("\n", $this->logged));
+
+        $url = '/lists/'.$this->list->id.'/members/'.$row->id.'/invitation';
+        $this->actingAs($this->owner)->getJson($url)->assertOk()
+            ->assertJson(['status' => 'pending_signup', 'delivery' => 'sent', 'retryable' => false, 'link' => $link])
+            ->assertHeader('Cache-Control', 'no-store, private');
+        $this->actingAs($this->coOwner)->getJson($url)->assertOk()->assertJson(['delivery' => 'sent', 'link' => null]);
+        $this->actingAs($this->guest)->getJson($url)->assertForbidden();
+        $this->actingAs($this->person('Stranger', 'stranger@example.test'))->getJson($url)->assertNotFound();
+    }
+
+    public function test_an_unavailable_provider_leaves_a_retryable_state_and_a_resend_tries_again(): void
+    {
+        $this->provider->refuseNext('create', ApplicationInvitationError::Unavailable);
+
+        $member = app(InviteMember::class)->handle($this->owner, $this->list, ['email' => 'pending@example.test']);
+
+        $row = ListMember::query()->findOrFail((int) $member['id']);
+        $this->assertSame(ProviderInvitationStatus::Retrying, $row->provider_invitation_status);
+        $this->assertSame('unavailable', $row->provider_invitation_error);
+        $this->assertNull($row->provider_invitation_link);
+        $this->actingAs($this->owner)->getJson('/lists/'.$this->list->id.'/members/'.$row->id.'/invitation')
+            ->assertJson(['delivery' => 'retrying', 'retryable' => true, 'link' => null]);
+
+        app(ResendInvitation::class)->handle($this->owner, $row);
+
+        $row->refresh();
+        $this->assertSame(ProviderInvitationStatus::Sent, $row->provider_invitation_status);
+        $this->assertNull($row->provider_invitation_error);
+        $this->provider->assertRequestCount(2, 'create');
+
+        // A later resend asks the provider to resend the same invitation.
+        app(ResendInvitation::class)->handle($this->owner, $row);
+        $this->provider->assertResent(1, actor: 'sub'.$this->owner->id);
+    }
+
+    public function test_a_refusal_retrying_cannot_fix_fails_at_once(): void
+    {
+        $this->provider->refuseNext('create', ApplicationInvitationError::ApplicationNotEnabled);
+
+        $member = app(InviteMember::class)->handle($this->owner, $this->list, ['email' => 'pending@example.test']);
+
+        $row = ListMember::query()->findOrFail((int) $member['id']);
+        $this->assertSame(ProviderInvitationStatus::Failed, $row->provider_invitation_status);
+        $this->assertSame('application_not_enabled', $row->provider_invitation_error);
+        $this->actingAs($this->owner)->getJson('/lists/'.$this->list->id.'/members/'.$row->id.'/invitation')
+            ->assertJson(['delivery' => 'failed', 'retryable' => false]);
+    }
+
+    public function test_removing_a_pending_member_revokes_the_provider_invitation(): void
+    {
+        $member = app(InviteMember::class)->handle($this->owner, $this->list, ['email' => 'pending@example.test']);
+        $row = ListMember::query()->findOrFail((int) $member['id']);
+
+        app(RemoveMember::class)->handle($this->coOwner, $row);
+
+        $this->provider->assertRevoked(1, actor: 'sub'.$this->coOwner->id);
+        $this->assertNull($row->refresh()->provider_invitation_link);
+        $this->assertSame('revoked', $this->provider->invitation(1)['status'] ?? null);
+    }
+}

@@ -48,6 +48,15 @@ final class RateLimits
 
     public const OAUTH_TOKEN_PER_MINUTE = 60;
 
+    /** Held-reply confirm page views and confirmations one address may make per minute. */
+    public const HELD_REPLIES_PER_MINUTE = 10;
+
+    /** One-click unsubscribes one address may make per minute. */
+    public const MAIL_UNSUBSCRIBE_PER_MINUTE = 30;
+
+    /** Invitation link reads one account may make per minute. */
+    public const INVITATION_LINKS_PER_MINUTE = 30;
+
     public static function register(): void
     {
         RateLimiter::for('api', fn (Request $request): Limit => app(InternalApiDispatch::class)->principal() !== null
@@ -88,6 +97,18 @@ final class RateLimits
             ->by(self::actor($request)));
 
         self::registerPush();
+        self::registerMailLinks();
+    }
+
+    /** Links people follow from emails, signed, with no session: limited per address. */
+    private static function registerMailLinks(): void
+    {
+        RateLimiter::for('held-replies', fn (Request $request): Limit => Limit::perMinute(self::HELD_REPLIES_PER_MINUTE)
+            ->by('ip:'.$request->ip()));
+        RateLimiter::for('mail-unsubscribe', fn (Request $request): Limit => Limit::perMinute(self::MAIL_UNSUBSCRIBE_PER_MINUTE)
+            ->by('ip:'.$request->ip()));
+        RateLimiter::for('invitation-links', fn (Request $request): Limit => Limit::perMinute(self::INVITATION_LINKS_PER_MINUTE)
+            ->by(self::actor($request)));
     }
 
     private static function registerPush(): void
