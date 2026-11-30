@@ -28,6 +28,9 @@ use App\Support\InboundMail\AcceptedReply;
 use App\Support\InboundMail\Contracts\HeldReplyNotifier;
 use App\Support\InboundMail\Contracts\ReplyHandler;
 use App\Support\InboundMail\Contracts\ReplyParticipants;
+use App\Support\InboundMail\InboundMessage;
+use App\Support\InboundMail\InboundPipeline;
+use App\Support\InboundMail\InboundStatus;
 use App\Support\InboundMail\ReplyAddress;
 use App\Support\Mail\Audience;
 use Carbon\CarbonImmutable;
@@ -88,6 +91,23 @@ final class MailAdaptersTest extends WiringTestCase
         app(PostEmailedReply::class)->handle($reply);
 
         $this->assertSame(1, ItemMessage::query()->count());
+    }
+
+    public function test_a_poll_resuming_a_row_whose_reply_was_already_posted_posts_nothing_more(): void
+    {
+        $issued = app(ReplyAddress::class)->issue(ListThreads::subject($this->item), $this->guest->id, Audience::Guests);
+        $raw = str_replace('Pat Example <Pat@Example.test>', 'Gwen Guest <gwen@example.test>', $this->fixture('gmail-reply.eml', $issued->token));
+        $message = new InboundMessage('test', 'INBOX:1', $raw);
+        $first = app(InboundPipeline::class)->process($message);
+        $this->assertSame(InboundStatus::Posted, $first);
+        // The worker died after posting but before recording the outcome.
+        InboundEmail::query()->update(['status' => InboundStatus::Processing->value, 'updated_at' => now()->subHour()]);
+
+        $resumed = app(InboundPipeline::class)->process($message);
+
+        $this->assertSame(InboundStatus::Posted, $resumed);
+        $this->assertSame(1, ItemMessage::query()->count());
+        $this->assertSame(InboundStatus::Posted, InboundEmail::query()->sole()->status);
     }
 
     public function test_participants_answer_from_list_viewer(): void

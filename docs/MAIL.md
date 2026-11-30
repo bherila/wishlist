@@ -101,7 +101,11 @@ People answer a thread email by replying to it. The pieces live in
    `inbound-mail:poll` runs every minute from the scheduler with `withoutOverlapping`.
 3. **The pipeline** (`InboundPipeline`), in order:
    1. dedupe on (source, source id) and on Message-ID, recording the message in
-      `inbound_emails` with the raw message;
+      `inbound_emails` with the raw message. A row still `processing` after five minutes
+      (`STALE_PROCESSING_SECONDS`) was left by a worker that died: the next delivery of the
+      message resumes it rather than dropping it as a duplicate, and the handler's
+      idempotency per Message-ID keeps a reply posted just before the crash from posting
+      twice;
    2. drop auto-replies and bounces (`AutoReplyDetector`: `Auto-Submitted` other than
       `no`, `X-Autoreply`/`X-Autorespond`, `Precedence: auto_reply|junk`, a null
       `Return-Path`, `multipart/report`, mailer-daemon senders);
@@ -110,7 +114,8 @@ People answer a thread email by replying to it. The pieces live in
       normalising, and, when `MAIL_INBOUND_TRUSTED_AUTHSERV_ID` is set, the mailbox
       host's own `Authentication-Results` must say `dmarc=pass`. Otherwise the message is
       **held**, and `Contracts\HeldReplyNotifier` tells the bound address (never the
-      `From` address); the recipient's confirmation calls `releaseHeld()`. Set
+      `From` address); the recipient's confirmation calls `releaseHeld()`, which claims the
+      row with one conditional UPDATE (held → processing), so two confirmations post once. Set
       `MAIL_INBOUND_TRUSTED_AUTHSERV_ID` only for a host that strips or overrides incoming
       `Authentication-Results` claiming its id (SECURITY.md, "Inbound mail");
    5. extract the reply (`ReplyTextExtractor`): text/plain first, then HTML converted to
