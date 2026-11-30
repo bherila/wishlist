@@ -20,6 +20,7 @@ use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Pipeline\Pipeline;
+use Illuminate\Session\Middleware\AuthenticateSession;
 use Illuminate\Session\Middleware\StartSession;
 use Illuminate\Support\Facades\Auth;
 use Symfony\Component\HttpFoundation\Response;
@@ -71,6 +72,9 @@ final class AuthenticateApiCaller
                     EncryptCookies::class,
                     AddQueuedCookiesToResponse::class,
                     StartSession::class,
+                    // As the web group does (authenticateSessions()): a session begun before
+                    // the account's password hash changed is retired here too.
+                    AuthenticateSession::class,
                     PreventRequestForgery::class,
                     RequireActiveProviderSession::class,
                 ])

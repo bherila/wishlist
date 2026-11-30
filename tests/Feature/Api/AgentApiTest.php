@@ -186,6 +186,19 @@ final class AgentApiTest extends TestCase
     }
 
     #[Test]
+    public function a_session_retired_by_a_password_change_cannot_call_the_api(): void
+    {
+        $user = User::factory()->create();
+
+        $this->actingAs($user)
+            ->withSession(['password_hash_web' => 'a-hash-from-before-the-change'])
+            ->withCredentials()
+            ->withUnencryptedCookie((string) config('session.cookie'), 'session')
+            ->getJson('/api/v1/context')
+            ->assertUnauthorized();
+    }
+
+    #[Test]
     public function an_unauthenticated_call_is_challenged_with_the_rest_resource_metadata(): void
     {
         $response = $this->getJson('/api/v1/lists')->assertUnauthorized();
