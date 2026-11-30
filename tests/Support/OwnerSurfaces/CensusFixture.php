@@ -108,11 +108,18 @@ final class CensusFixture
     /** Reload every model, after a probe's changes were rolled back. */
     public function fresh(): self
     {
-        foreach (['owner', 'coOwner', 'guest', 'otherGuest', 'outsider', 'list', 'claimedItem', 'partialItem', 'plainItem', 'pendingMember', 'guestMember', 'guestsMessage'] as $property) {
-            /** @var Model $model */
-            $model = $this->{$property};
-            $this->{$property} = $model->newQueryWithoutScopes()->findOrFail($model->getKey());
-        }
+        $this->owner = User::query()->findOrFail($this->owner->id);
+        $this->coOwner = User::query()->findOrFail($this->coOwner->id);
+        $this->guest = User::query()->findOrFail($this->guest->id);
+        $this->otherGuest = User::query()->findOrFail($this->otherGuest->id);
+        $this->outsider = User::query()->findOrFail($this->outsider->id);
+        $this->list = WishList::query()->findOrFail($this->list->id);
+        $this->claimedItem = Item::query()->findOrFail($this->claimedItem->id);
+        $this->partialItem = Item::query()->findOrFail($this->partialItem->id);
+        $this->plainItem = Item::query()->findOrFail($this->plainItem->id);
+        $this->pendingMember = ListMember::query()->findOrFail($this->pendingMember->id);
+        $this->guestMember = ListMember::query()->findOrFail($this->guestMember->id);
+        $this->guestsMessage = ItemMessage::query()->findOrFail($this->guestsMessage->id);
 
         return $this;
     }

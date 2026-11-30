@@ -95,8 +95,10 @@ final class OAuthSignInTest extends TestCase
         $this->returnFromProvider()->assertRedirect('/');
 
         $user = User::query()->where('oauth_subject', 'subject-7')->sole();
-        $this->assertSame($user->id, $pending->fresh()?->user_id);
-        $this->assertNotNull($pending->fresh()?->joined_at);
+        $bound = $pending->fresh();
+        $this->assertNotNull($bound);
+        $this->assertSame($user->id, $bound->user_id);
+        $this->assertNotNull($bound->joined_at);
         $this->assertNull($other->fresh()?->user_id);
         $this->assertTrue(ListViewer::for($user, $list)->isGuest());
     }
