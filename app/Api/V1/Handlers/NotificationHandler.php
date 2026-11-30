@@ -4,33 +4,58 @@ declare(strict_types=1);
 
 namespace App\Api\V1\Handlers;
 
+use App\Http\Controllers\NotificationPreferenceController;
+use App\Http\Controllers\PushSubscriptionController;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Http\Request;
 
 /**
- * notifications.preferences.get/update, push.subscriptions.create/delete.
- *
- * TODO(domain): wire to the domain Actions and ListViewer projections once they land.
+ * notifications.preferences.get/update, push.subscriptions.create/delete: the push
+ * layer's own controllers (and their Form Requests) do the work; this only answers in the
+ * API's `{data: ...}` shape.
  */
 final class NotificationHandler extends Handler
 {
-    public function show(Request $request): JsonResponse
+    public function show(): JsonResponse
     {
-        return $this->notImplemented($request);
+        return $this->preferences(app()->call([app(NotificationPreferenceController::class), 'show']));
     }
 
-    public function update(Request $request): JsonResponse
+    public function update(): JsonResponse
     {
-        return $this->notImplemented($request);
+        return $this->preferences(app()->call([app(NotificationPreferenceController::class), 'update']));
     }
 
-    public function subscribe(Request $request): JsonResponse
+    public function subscribe(): JsonResponse
     {
-        return $this->notImplemented($request);
+        return $this->wrap(app()->call([app(PushSubscriptionController::class), 'store']));
     }
 
-    public function unsubscribe(Request $request): JsonResponse
+    public function unsubscribe(): JsonResponse
     {
-        return $this->notImplemented($request);
+        $response = $this->wrap(app()->call([app(PushSubscriptionController::class), 'destroy']));
+
+        return $response->getStatusCode() === 204 ? $this->data(null) : $response;
+    }
+
+    private function preferences(mixed $response): JsonResponse
+    {
+        $response = $this->wrap($response);
+        $data = $response->getData(true);
+
+        return $response->isSuccessful() && is_array($data['data'] ?? null) && array_key_exists('preferences', $data['data'])
+            ? $this->data($data['data']['preferences'], $response->getStatusCode())
+            : $response;
+    }
+
+    private function wrap(mixed $response): JsonResponse
+    {
+        if (! $response instanceof JsonResponse) {
+            return new JsonResponse(['message' => 'Unexpected response.'], 500);
+        }
+        if (! $response->isSuccessful() || $response->getStatusCode() === 204) {
+            return $response;
+        }
+
+        return $this->data($response->getData(true), $response->getStatusCode());
     }
 }

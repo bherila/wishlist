@@ -150,7 +150,10 @@ final class Operations
             self::op('members.invite', 'Invite people', 'Invite people to a list you own by email. Each gets an invitation email.',
                 Effect::ExternalWrite, new Requirement(['members:write']), 'POST', '/lists/{list}/members', [MemberHandler::class, 'store'],
                 Schema::object(['list' => $listId, 'emails' => Schema::list(Schema::string(254, min: 3), 20), 'note' => Schema::string(1000, nullable: true)], ['list', 'emails']),
-                self::data(Schema::object(['members' => Schema::list($member, 20)], ['members'])), [201]),
+                self::data(Schema::object([
+                    'members' => Schema::list($member, 20),
+                    'failed' => Schema::list(Schema::object(['email' => Schema::string(254), 'message' => Schema::string(500)], ['email', 'message']), 20, 'Addresses not invited, each with the reason.'),
+                ], ['members', 'failed'])), [201]),
             self::op('members.resend', 'Resend invitation', 'Send a member who has not joined their invitation again.',
                 Effect::ExternalWrite, new Requirement(['members:write']), 'POST', '/lists/{list}/members/{member}/resend', [MemberHandler::class, 'resend'],
                 Schema::object(['list' => $listId, 'member' => $memberId], ['list', 'member']), self::data($member)),
@@ -179,11 +182,12 @@ final class Operations
                 Schema::object([
                     'endpoint' => Schema::string(2048, 'The push service URL (https).', min: 1),
                     'keys' => Schema::object(['p256dh' => Schema::string(255, min: 1), 'auth' => Schema::string(255, min: 1)], ['p256dh', 'auth']),
+                    'content_encoding' => Schema::enum(['aes128gcm', 'aesgcm'], 'Defaults to aes128gcm.', nullable: true),
                 ], ['endpoint', 'keys']),
                 self::data(Schema::object(['id' => ['type' => ['integer', 'string'], 'maxLength' => 26]], ['id'])), [201], idempotent: true),
             self::op('push.subscriptions.delete', 'Remove push subscription', 'Stop push notifications to one browser.',
-                Effect::Destructive, new Requirement(['notifications:write']), 'DELETE', '/push-subscriptions/{subscription}', [NotificationHandler::class, 'unsubscribe'],
-                Schema::object(['subscription' => Schema::id('The subscription id.')], ['subscription']), $none, idempotent: true),
+                Effect::Destructive, new Requirement(['notifications:write']), 'DELETE', '/push-subscriptions', [NotificationHandler::class, 'unsubscribe'],
+                Schema::object(['endpoint' => Schema::string(2048, 'The push service URL to stop.', min: 1)], ['endpoint']), $none, idempotent: true),
         ];
     }
 
@@ -273,6 +277,8 @@ final class Operations
             'item_count' => Schema::integer(),
             'member_count' => Schema::integer('Shared with this many people.'),
             'role' => Schema::enum(['owner', 'guest'], 'Your role on the list. Only a guest\'s view has claim data.'),
+            'created_at' => Schema::dateTime(),
+            'updated_at' => Schema::dateTime(),
         ];
     }
 
@@ -294,8 +300,12 @@ final class Operations
     {
         return Schema::object([
             ...self::listFields(),
-            'items' => Schema::list(self::itemSchema(), 500),
+            'items' => Schema::list(self::itemSchema(), 1000),
+            'member_id' => ['type' => ['integer', 'string', 'null'], 'maxLength' => 26, 'description' => 'Your member row on the list.'],
             'pending_member_count' => Schema::integer('Owners only: members who have not opened their invitation.'),
+            'available_count' => Schema::integer('Guests only: units still available across all items.'),
+            'total_quantity' => Schema::integer('Guests only: units wanted across all items.'),
+            'my_claim_count' => Schema::integer('Guests only: units you claimed.'),
         ], [...self::LIST_REQUIRED, 'items']);
     }
 
@@ -312,6 +322,8 @@ final class Operations
             'notes' => Schema::string(5000, nullable: true),
             'quantity' => Schema::integer(min: 1),
             'position' => Schema::integer(),
+            'created_at' => Schema::dateTime(),
+            'updated_at' => Schema::dateTime(),
             'question_count' => Schema::integer('Messages to or from the owners (audience everyone).'),
             'claims' => Schema::list(Schema::object([
                 'user' => self::personSchema(),
@@ -319,7 +331,9 @@ final class Operations
                 'created_at' => Schema::dateTime(),
                 'mine' => Schema::boolean(),
             ], ['user', 'quantity', 'created_at', 'mine']), 100, 'Guests only.'),
+            'claimed_quantity' => Schema::integer('Guests only: units claimed by anyone.'),
             'available' => Schema::integer('Guests only: quantity minus every claim.'),
+            'following' => Schema::boolean('Guests only: you get its new messages.'),
             'my_claim_quantity' => Schema::integer('Guests only: how many you claimed.'),
             'message_count' => Schema::integer('Guests only: messages in both audiences.'),
         ], ['id', 'list_id', 'name', 'url', 'price_estimate_cents', 'currency', 'notes', 'quantity', 'position', 'question_count']);
@@ -336,6 +350,8 @@ final class Operations
             'audience' => Schema::enum(self::AUDIENCES),
             'source' => Schema::enum(['web', 'email', 'api', 'system']),
             'body' => Schema::string(5000),
+            'via_email' => Schema::boolean('It arrived by email.'),
+            'is_system' => Schema::boolean('A system notice.'),
             'created_at' => Schema::dateTime(),
         ], ['id', 'item_id', 'author', 'mine', 'audience', 'source', 'body', 'created_at']);
     }
@@ -354,10 +370,9 @@ final class Operations
             'list' => Schema::object(['id' => $fields['id'], 'title' => $fields['title'], 'owners' => $fields['owners']], ['id', 'title', 'owners']),
             'item' => $item,
             'messages' => Schema::list($message, 500),
-            'following' => Schema::boolean(),
-            'muted' => Schema::boolean(),
-            'follower_count' => Schema::integer('Followers a new message would reach, excluding you.'),
-        ], ['role', 'list', 'item', 'messages', 'following', 'muted']);
+            'following' => Schema::boolean('Guests only: you get its new messages.'),
+            'muted' => Schema::boolean('You muted its emails and pushes.'),
+        ], ['role', 'list', 'item', 'messages', 'muted']);
     }
 
     /** @return array<string, mixed> */
@@ -365,13 +380,14 @@ final class Operations
     {
         return Schema::object([
             'id' => ['type' => ['integer', 'string'], 'maxLength' => 26],
-            'email' => Schema::string(254),
+            'user_id' => ['type' => ['integer', 'string', 'null'], 'maxLength' => 26],
+            'email' => Schema::string(254, 'Shown to owners, and to each member for their own row.', nullable: true),
             'name' => Schema::string(255, nullable: true),
             'role' => Schema::enum(['owner', 'guest']),
             'status' => Schema::enum(['joined', 'invited', 'pending_signup'], 'invited: has an account, has not opened the list; pending_signup: no account yet.'),
             'invited_at' => Schema::dateTime(nullable: true),
             'joined_at' => Schema::dateTime(nullable: true),
-        ], ['id', 'email', 'name', 'role', 'status', 'invited_at', 'joined_at']);
+        ], ['id', 'user_id', 'email', 'name', 'role', 'status', 'invited_at', 'joined_at']);
     }
 
     /** @return array<string, mixed> */

@@ -4,23 +4,27 @@ declare(strict_types=1);
 
 namespace App\Api\V1\Handlers;
 
+use App\Domain\Lists\Actions\ClaimItem;
+use App\Domain\Lists\Actions\ReleaseClaim;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 
-/**
- * claims.claim, claims.release (guests only).
- *
- * TODO(domain): wire to the domain Actions and ListViewer projections once they land.
- */
+/** claims.claim, claims.release (guests only; ListViewer refuses an owner with 403). */
 final class ClaimHandler extends Handler
 {
-    public function claim(Request $request): JsonResponse
+    public function claim(Request $request, ClaimItem $action): JsonResponse
     {
-        return $this->notImplemented($request);
+        $quantity = $request->input('quantity', 1);
+        if (! is_int($quantity) && ! (is_string($quantity) && ctype_digit($quantity))) {
+            throw ValidationException::withMessages(['quantity' => 'The quantity must be a whole number.']);
+        }
+
+        return $this->data($action->handle($this->actor($request), $this->item($request), (int) $quantity));
     }
 
-    public function release(Request $request): JsonResponse
+    public function release(Request $request, ReleaseClaim $action): JsonResponse
     {
-        return $this->notImplemented($request);
+        return $this->data($action->handle($this->actor($request), $this->item($request)));
     }
 }
