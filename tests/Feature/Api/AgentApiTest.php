@@ -11,11 +11,16 @@ use App\Models\User;
 use Bherila\McpLaravelBridge\Capabilities\OperationRegistry;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Routing\Route;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route as RouteFacade;
 use Illuminate\Testing\TestResponse;
 use Laravel\Passport\Passport;
+use Mcp\Capability\Discovery\SchemaValidator;
 use PHPUnit\Framework\Attributes\Test;
+use Psr\Log\NullLogger;
 use Symfony\Component\HttpFoundation\Response;
+use Tests\Support\OwnerSurfaces\CensusFixture;
+use Tests\Support\OwnerSurfaces\Registrations\ApiSurfaces;
 use Tests\TestCase;
 
 /**
@@ -222,11 +227,53 @@ final class AgentApiTest extends TestCase
     }
 
     #[Test]
-    public function operations_awaiting_the_domain_answer_501(): void
+    public function every_operation_answers_its_output_schema_for_owners_and_guests(): void
     {
-        Passport::actingAs(User::factory()->create(), ['lists:read']);
+        $registry = app(OperationRegistry::class);
+        $validator = new SchemaValidator(logger: new NullLogger);
+        $failures = [];
+        foreach (['owner', 'guest'] as $role) {
+            foreach (array_keys(ApiSurfaces::requests()) as $id) {
+                DB::beginTransaction();
+                try {
+                    $f = CensusFixture::seed();
+                    $response = ApiSurfaces::call($this, $role === 'owner' ? $f->owner : $f->guest, $id, $f);
+                    $status = $response->getStatusCode();
+                    $refusal = in_array($status, [403, 422], true) && in_array($id, $role === 'owner' ? ['claims.claim', 'claims.release'] : self::GUEST_REFUSED, true);
+                    if (! $refusal) {
+                        if ($status >= 300) {
+                            $failures[] = "{$role} {$id}: HTTP {$status} ".mb_substr((string) $response->getContent(), 0, 300);
+                        } else {
+                            $wire = json_decode((string) $response->getContent(), flags: JSON_THROW_ON_ERROR);
+                            $errors = $validator->validateAgainstJsonSchema($wire, (array) $registry->find($id)?->output);
+                            if ($errors !== []) {
+                                $failures[] = "{$role} {$id}: ".json_encode($errors);
+                            }
+                        }
+                    }
+                } finally {
+                    DB::rollBack();
+                }
+            }
+        }
 
-        $this->withToken('test-token')->getJson('/api/v1/lists')->assertStatus(501)->assertJsonPath('operation', 'lists.list');
+        $this->assertSame([], $failures, implode("\n", $failures));
+    }
+
+    /** Operations a guest is refused: they are the owners'. */
+    private const array GUEST_REFUSED = [
+        'lists.update', 'lists.archive', 'items.create', 'items.update', 'items.delete', 'items.reorder',
+        'members.invite', 'members.resend', 'members.remove', 'invites.suggest',
+    ];
+
+    #[Test]
+    public function a_non_member_gets_404_and_never_learns_the_list_exists(): void
+    {
+        $f = CensusFixture::seed();
+        Passport::actingAs($f->outsider, ['lists:read']);
+
+        $this->withToken('test-token')->getJson('/api/v1/lists/'.$f->list->id)->assertNotFound();
+        $this->withToken('test-token')->getJson('/api/v1/lists/01ARZ3NDEKTSV4RRFFQ69G5FAV')->assertNotFound();
     }
 
     #[Test]
@@ -321,10 +368,10 @@ final class AgentApiTest extends TestCase
 
         // Withheld operations are not reachable by name.
         $this->tool(CodeMode::CALL, ['name' => 'notifications.preferences.get'])->assertJsonPath('result.isError', true);
-        // A read awaiting the domain reports that, through its own route.
+        // A list the caller is not on is simply not found.
         $this->tool(CodeMode::CALL, ['name' => 'lists.get', 'arguments' => ['list' => '01ARZ3NDEKTSV4RRFFQ69G5FAV']])
             ->assertJsonPath('result.isError', true)
-            ->assertJsonPath('result.content.0.text', 'This operation is not available yet.');
+            ->assertJsonPath('result.content.0.text', 'Not found.');
     }
 
     #[Test]
@@ -347,19 +394,6 @@ final class AgentApiTest extends TestCase
         $mcp = $this->getJson('/.well-known/oauth-protected-resource/api/v1/mcp')->assertOk();
         $this->assertContains(Scopes::MCP_USE, $mcp->json('scopes_supported'));
         $this->getJson('/.well-known/oauth-authorization-server')->assertOk()->assertJsonPath('code_challenge_methods_supported', ['S256']);
-    }
-
-    /**
-     * Hook for the owner-blind census: it must call every operation in
-     * Operations::definitions() (plus NON_OPERATION_ROUTES) as a list owner and assert no
-     * claim or guests-audience sentinel appears. Enumerating the registry means a new
-     * operation is covered, or fails as unclassified, automatically.
-     */
-    #[Test]
-    public function the_api_surface_is_registered_with_the_owner_blind_census(): void
-    {
-        // TODO(census): replace this skip with the census's API leg once it lands.
-        $this->markTestSkipped('The owner-blind census has not landed; register Operations::definitions() with it when it does.');
     }
 
     /**
