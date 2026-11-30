@@ -195,7 +195,8 @@ export interface MessageThread {
   messages: Message[];
   /** Pass as `before` to load the page of older messages; null or absent when there are none. */
   next_cursor?: Ulid | null;
-  following: boolean;
+  /** Guests only: an owner's payload omits it (owner-blind), so owners read `muted`. */
+  following?: boolean;
   muted: boolean;
   /** Followers who would be emailed a new message, excluding the viewer. */
   follower_count?: number;

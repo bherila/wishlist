@@ -59,4 +59,21 @@ describe('ItemThreadView', () => {
     expect(text).not.toContain(SENTINEL_CLAIMER);
     expect(text).not.toMatch(/claimed by/i);
   });
+
+  it('checks "Email me new messages" for an owner whose payload has no `following`', () => {
+    const owner = thread('owner', messages);
+    expect(owner).not.toHaveProperty('following');
+    render(<ItemThreadView listId={LIST_ID} thread={owner} onSend={jest.fn()} onFollowChange={jest.fn()} />);
+    expect(screen.getByRole('checkbox', { name: /Email me new messages/ })).toHaveAttribute('aria-checked', 'true');
+  });
+
+  it('unchecks it for a muted owner and for a muted guest', () => {
+    for (const role of ['owner', 'guest'] as const) {
+      const { unmount } = render(
+        <ItemThreadView listId={LIST_ID} thread={{ ...thread(role, messages), muted: true }} onSend={jest.fn()} onFollowChange={jest.fn()} />,
+      );
+      expect(screen.getByRole('checkbox', { name: /Email me new messages/ })).toHaveAttribute('aria-checked', 'false');
+      unmount();
+    }
+  });
 });

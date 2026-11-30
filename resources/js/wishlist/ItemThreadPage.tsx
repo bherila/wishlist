@@ -39,11 +39,20 @@ export function ItemThreadPage({ listId, itemId }: ItemThreadPageProps) {
         load();
       }}
       onFollowChange={(following) => {
-        setThread((t) => (t ? { ...t, following } : t));
+        setThread((t) => (t ? { ...t, muted: !following, ...(t.following === undefined ? {} : { following }) } : t));
         api.setFollowing(itemId, following).catch((e: unknown) => setError(errorText(e)));
       }}
     />
   );
+}
+
+/**
+ * Whether the viewer gets email for new messages. A guest's payload carries
+ * `following`; an owner's deliberately does not (the owner-blind census), so the
+ * owner's own `muted` is the only state to read.
+ */
+export function emailsOn(thread: MessageThread): boolean {
+  return !thread.muted && (thread.following ?? true);
 }
 
 interface ItemThreadViewProps {
@@ -114,7 +123,7 @@ export function ItemThreadView({ listId, thread, onSend, onFollowChange }: ItemT
               {isOwner ? 'Questions' : 'Conversation'}
             </h2>
             <label className='inline-flex min-h-11 cursor-pointer items-center gap-2.5 text-sm font-medium'>
-              <Checkbox checked={thread.following && !thread.muted} onCheckedChange={(v) => onFollowChange(v === true)} />
+              <Checkbox checked={emailsOn(thread)} onCheckedChange={(v) => onFollowChange(v === true)} />
               Email me new messages
             </label>
           </div>
