@@ -1,0 +1,31 @@
+Return-Path: <pat@example.test>
+Delivered-To: inbound@reply.example.test
+Authentication-Results: mx.reply.example.test; spf=pass smtp.mailfrom=example.test; dkim=pass header.d=example.test; dmarc=pass header.from=example.test
+MIME-Version: 1.0
+Date: Mon, 30 Nov 2026 11:15:02 -0500
+Message-ID: <CAGmail0001+abc@mail.example.test>
+In-Reply-To: <m.01jdemo0000000000000000001@reply.example.test>
+References: <t.0123456789abcdef@reply.example.test> <m.01jdemo0000000000000000001@reply.example.test>
+Subject: Re: Dutch oven · Birthday list
+From: Pat Example <Pat@Example.test>
+To: Jordan via Wishlist <r-{{TOKEN}}@reply.example.test>
+Content-Type: multipart/alternative; boundary="000000000000gmailboundary"
+
+--000000000000gmailboundary
+Content-Type: text/plain; charset="UTF-8"
+
+I'm in for $40 too. Sage it is!
+
+On Mon, Nov 30, 2026 at 11:02 AM Jordan via Wishlist <
+r-{{TOKEN}}@reply.example.test> wrote:
+
+> Count me in for $50. Sage is the right call.
+>
+> Open the conversation
+
+--000000000000gmailboundary
+Content-Type: text/html; charset="UTF-8"
+
+<div dir="ltr">I&#39;m in for $40 too. Sage it is!</div><br><div class="gmail_quote"><div dir="ltr" class="gmail_attr">On Mon, Nov 30, 2026 at 11:02 AM Jordan wrote:<br></div><blockquote class="gmail_quote">Count me in for $50.</blockquote></div>
+
+--000000000000gmailboundary--

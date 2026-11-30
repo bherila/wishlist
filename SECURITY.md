@@ -73,3 +73,20 @@ controller; [docs/IDENTITY.md](docs/IDENTITY.md)). What that trusts the provider
   is on, after which `RequireActiveProviderSession` ends it on the next request.
 - **Accounts confer no authority by existing.** The provider admits whoever it vouches for,
   so a new account gets no role; the first account is not an administrator.
+
+## Inbound mail
+
+- **A reply token is a bearer credential for one conversation lane.** Anyone holding an
+  `r-<token>@` address (for example, someone the recipient forwarded the email to) can
+  send to it. The pipeline posts only when `From` also matches the token's recipient, and
+  holds everything else for the recipient to confirm, but `From` is a header the sender
+  writes. The token proves which conversation, not who typed the reply.
+- **`MAIL_INBOUND_TRUSTED_AUTHSERV_ID` trusts the mailbox host's header handling.** When it
+  is set, `SenderCheck` reads the topmost `Authentication-Results` header carrying that
+  authserv-id and requires `dmarc=pass`. That header comes from the raw message, so the check
+  is sound only if the receiving host (RFC 8601 §5) removes any incoming
+  `Authentication-Results` that claims its authserv-id, or always prepends its own verdict
+  above them. On a host that does neither, a sender holding a forwarded token could supply a
+  forged `From` and their own `Authentication-Results: <id>; dmarc=pass` and skip the hold.
+  Confirm the host's behaviour before setting the variable, by sending a message that
+  carries a forged header and reading what arrives. Leave it unset when you cannot.
