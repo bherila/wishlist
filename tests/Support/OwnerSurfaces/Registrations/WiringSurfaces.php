@@ -2,9 +2,12 @@
 
 namespace Tests\Support\OwnerSurfaces\Registrations;
 
+use App\Domain\Lists\Invitations\ProviderInvitationStatus;
 use App\Domain\Lists\Mail\ListThreads;
 use App\Mail\Data\HeldReplyData;
+use App\Mail\Data\NewItemsData;
 use App\Mail\HeldReplyMail;
+use App\Mail\NewItemsMail;
 use App\Models\InboundEmail;
 use App\Support\InboundMail\InboundMessage;
 use App\Support\InboundMail\InboundPipeline;
@@ -38,7 +41,34 @@ final class WiringSurfaces implements SurfaceRegistrations
                 confirmUrl: 'https://app.example.test/mail/held-replies/1?signature=census',
                 expiresLabel: 'December 7',
             )), [F::CANARY_ITEM, 'Census list']),
+            'mail:App\Mail\NewItemsMail' => OwnerSurface::probe(fn (F $f) => new NewItemsMail(new NewItemsData(
+                recipientEmail: $f->coOwner->email,
+                recipientName: $f->coOwner->name,
+                ownerName: $f->owner->name,
+                listTitle: $f->list->title,
+                itemNames: [$f->claimedItem->name, $f->partialItem->name],
+                moreCount: 1,
+                listUrl: 'https://app.example.test/lists/census',
+                settingsUrl: 'https://app.example.test/settings',
+            )), [F::CANARY_ITEM, 'Census list']),
+            'route:mail.unsubscribe.show' => OwnerSurface::probe(fn (F $f, TestCase $t) => $t->get(self::unsubscribeUrl($f)), [F::CANARY_ITEM]),
+            'route:mail.unsubscribe' => OwnerSurface::probe(fn (F $f, TestCase $t) => $t->post(self::unsubscribeUrl($f)), [F::CANARY_ITEM]),
+            'route:members.invitation.show' => OwnerSurface::probe(function (F $f, TestCase $t) {
+                $f->pendingMember->forceFill([
+                    'provider_invitation_id' => 7,
+                    'provider_invitation_link' => 'https://identity.example.test/invitations/census-link',
+                    'provider_invitation_actor_id' => $f->owner->id,
+                    'provider_invitation_status' => ProviderInvitationStatus::Sent,
+                ])->save();
+
+                return $t->actingAs($f->owner)->getJson('/lists/'.$f->list->id.'/members/'.$f->pendingMember->id.'/invitation');
+            }, ['pending_signup', 'census-link']),
         ];
+    }
+
+    private static function unsubscribeUrl(F $f): string
+    {
+        return URL::signedRoute('mail.unsubscribe.show', ['item' => $f->claimedItem->id, 'user' => $f->owner->id]);
     }
 
     /** A reply the owner "sent" from another address, held for them to confirm. */

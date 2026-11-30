@@ -67,7 +67,15 @@ take plain data (`App\Mail\Data\*`), never models, and both queue.
   `app(ReplyAddress::class)->issue(new ReplySubject('item', $item->id), $user->id, $audience)->address`.
 
 Send it with `Mail::queue(new ThreadMessageMail($data, $recipient))`: the mailable sets
-its own To, so do not also call `Mail::to()`.
+its own To, so do not also call `Mail::to()`. `App\Listeners\Lists\SendMessageNotifications`
+does this for every posted message (docs/DOMAIN.md, "Events"); `App\Domain\Lists\Mail\ThreadMessages`
+builds the data and each recipient's links.
+
+The unsubscribe URL is `URL::signedRoute('mail.unsubscribe.show', [item, user])`:
+`GET /mail/unsubscribe/{item}/{user}` shows a button (a scanner following the link changes
+nothing), and `POST` to the same URL mutes the item for that person. The POST is exempt from
+CSRF because a mail client's one-click request carries no token; the signature is the
+credential. Both carry `throttle:mail-unsubscribe`.
 
 ## Receiving replies
 

@@ -2,10 +2,13 @@
 
 use App\Http\Controllers\Auth\OAuthLoginController;
 use App\Http\Controllers\HeldReplyController;
+use App\Http\Controllers\MailUnsubscribeController;
+use App\Http\Controllers\MemberInvitationController;
 use App\Http\Controllers\NotificationPreferenceController;
 use App\Http\Controllers\PushSubscriptionController;
 use App\Http\Middleware\RequireConfiguredSignIn;
 use BWH\Auth\OAuth\Server\AgentOAuthServer;
+use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
 use Illuminate\Support\Facades\Route;
 
 // Home page: the dashboard when signed in, the landing page otherwise.
@@ -84,4 +87,24 @@ Route::middleware(['signed', 'throttle:held-replies'])->group(function (): void 
     Route::post('/mail/held-replies/{inboundEmail}', [HeldReplyController::class, 'confirm'])
         ->whereNumber('inboundEmail')
         ->name('mail.held-replies.confirm');
+});
+
+// One-click "stop emails for this item" (RFC 8058 List-Unsubscribe in thread mail). Signed per
+// recipient and item, no session; the POST is CSRF-exempt because mail clients send it bare.
+Route::middleware(['signed', 'throttle:mail-unsubscribe'])->group(function (): void {
+    Route::get('/mail/unsubscribe/{item}/{user}', [MailUnsubscribeController::class, 'show'])
+        ->where(['item' => '[0-9A-Za-z]{26}', 'user' => '[0-9]+'])
+        ->name('mail.unsubscribe.show');
+    Route::post('/mail/unsubscribe/{item}/{user}', [MailUnsubscribeController::class, 'store'])
+        ->where(['item' => '[0-9A-Za-z]{26}', 'user' => '[0-9]+'])
+        ->withoutMiddleware(ValidateCsrfToken::class)
+        ->name('mail.unsubscribe');
+});
+
+// A pending member's provider invitation: its state for owners, and its acceptance link for the
+// person who asked for it. Session only; never an API operation (docs/IDENTITY.md).
+Route::middleware(['auth', 'throttle:invitation-links'])->group(function (): void {
+    Route::get('/lists/{list}/members/{member}/invitation', [MemberInvitationController::class, 'show'])
+        ->where(['list' => '[0-9A-Za-z]{26}', 'member' => '[0-9]+'])
+        ->name('members.invitation.show');
 });

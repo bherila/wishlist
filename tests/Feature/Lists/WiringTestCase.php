@@ -50,7 +50,7 @@ abstract class WiringTestCase extends TestCase
     protected function person(string $name, string $email): User
     {
         $user = User::factory()->create(['name' => $name, 'email' => $email]);
-        $user->forceFill(['oauth_provider' => 'example-id', 'oauth_subject' => 'sub-'.$user->id])->save();
+        $user->forceFill(['oauth_provider' => 'example-id', 'oauth_subject' => 'sub'.$user->id])->save();
 
         return $user;
     }

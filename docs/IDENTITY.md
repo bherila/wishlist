@@ -137,6 +137,15 @@ application side:
    alert an operator on misconfiguration. Test with `BWH\Auth\Testing\FakeApplicationInvitations::swap()`.
 6. **Throttle the route** that creates invitations with a dedicated limiter: it sends mail.
 
+In Wishlist, `App\Listeners\Lists\SendInvitation` makes the call for a pending member. The row
+keeps the provider's invitation id, the link (an `encrypted` cast, `$hidden`), who asked, and
+`provider_invitation_status`: `sent`, `link_only` (the provider did not email it), `retrying`
+(the provider was unavailable, rate limited or busy; the queue tries again) or `failed` (with
+`provider_invitation_error`; a resend tries again). `GET /lists/{list}/members/{member}/invitation`
+(session only, owners) reports that state, and returns the link only to the person whose
+request produced it. Signing in with the invited address binds the row and drops the link;
+removing the member revokes the invitation at the provider.
+
 Application configuration (`.env`):
 
 ```dotenv

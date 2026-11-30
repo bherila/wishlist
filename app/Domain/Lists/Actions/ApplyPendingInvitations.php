@@ -41,6 +41,7 @@ final class ApplyPendingInvitations
                     ->exists();
                 if ($alreadyOn) {
                     $member->removed_at = now();
+                    $member->provider_invitation_link = null;
                     $member->save();
 
                     continue;
@@ -48,6 +49,8 @@ final class ApplyPendingInvitations
 
                 $member->user_id = $user->id;
                 $member->joined_at = now();
+                // The provider's acceptance link is spent; keep no copy of the credential.
+                $member->provider_invitation_link = null;
                 $member->save();
                 ListEvent::record(ListEventType::MemberJoined, $member->list_id, $user, memberId: $member->id);
                 $applied++;

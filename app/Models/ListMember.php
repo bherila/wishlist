@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Domain\Lists\Invitations\ProviderInvitationStatus;
 use App\Domain\Lists\MemberRole;
 use Database\Factories\ListMemberFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -19,6 +20,12 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $invited_at
  * @property Carbon|null $joined_at
  * @property Carbon|null $removed_at
+ * @property int|null $provider_invitation_id
+ * @property string|null $provider_invitation_link a bearer credential: never log it or return it to an agent
+ * @property int|null $provider_invitation_actor_id who asked for the invitation the link belongs to
+ * @property ProviderInvitationStatus|null $provider_invitation_status
+ * @property string|null $provider_invitation_error
+ * @property Carbon|null $provider_invitation_attempted_at
  * @property-read WishList $list
  * @property-read User|null $user
  * @property-read User|null $invitedBy
@@ -30,6 +37,9 @@ class ListMember extends Model
 
     protected $fillable = ['list_id', 'user_id', 'email', 'role', 'invited_by_id', 'invited_at', 'joined_at', 'removed_at'];
 
+    /** The provider's acceptance link is a credential for the inviter alone (docs/IDENTITY.md). */
+    protected $hidden = ['provider_invitation_link'];
+
     protected function casts(): array
     {
         return [
@@ -37,6 +47,9 @@ class ListMember extends Model
             'invited_at' => 'datetime',
             'joined_at' => 'datetime',
             'removed_at' => 'datetime',
+            'provider_invitation_link' => 'encrypted',
+            'provider_invitation_status' => ProviderInvitationStatus::class,
+            'provider_invitation_attempted_at' => 'datetime',
         ];
     }
 
