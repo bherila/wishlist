@@ -4,6 +4,7 @@ use App\Http\Controllers\Auth\OAuthLoginController;
 use App\Http\Controllers\NotificationPreferenceController;
 use App\Http\Controllers\PushSubscriptionController;
 use App\Http\Middleware\RequireConfiguredSignIn;
+use BWH\Auth\OAuth\Server\AgentOAuthServer;
 use Illuminate\Support\Facades\Route;
 
 // Home page: the dashboard when signed in, the landing page otherwise.
@@ -56,3 +57,18 @@ Route::middleware('auth')->group(function (): void {
         ->middleware('throttle:notification-preferences')
         ->name('notifications.preferences.update');
 });
+
+// The agent OAuth server's discovery documents and dynamic client registration
+// (auth-laravel's agent preset), outside the web group: machine endpoints.
+AgentOAuthServer::routes(registrationThrottle: 'throttle:oauth-register');
+
+// Passport's token endpoint ships with the default `throttle`, which has no bucket of its
+// own (RouteThrottleCensusTest). Give it one.
+foreach (Route::getRoutes()->getRoutes() as $route) {
+    if ($route->getName() === 'passport.token') {
+        $route->action['middleware'] = [
+            ...array_values(array_diff((array) ($route->action['middleware'] ?? []), ['throttle'])),
+            'throttle:oauth-token',
+        ];
+    }
+}
