@@ -142,6 +142,10 @@ jobs:
           # The account-home name of this site's document root (e.g. app.example.test),
           # kept a symlink to <DEPLOY_DIR>/public. Empty leaves the webroot alone.
           webroot-symlink: ${{ vars.WEBROOT_SYMLINK }}
+          # A server-owned file under the account home (e.g. .config/<app>/deployment.env) installed
+          # as each release's .env. Required for a fresh atomic install, which has no previous
+          # release to copy .env from. Empty keeps copying the selected release's .env.
+          env-source: ${{ vars.DEPLOY_ENV_SOURCE }}
           app-env: production
           app-debug: 'false'
           app-url: ${{ vars.SITE_URL }}
