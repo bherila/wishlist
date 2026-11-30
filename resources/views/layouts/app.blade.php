@@ -3,7 +3,7 @@
   <head>
     @viteReactRefresh
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>{{ config('app.name') }}</title>
     <meta name="color-scheme" content="dark light">
@@ -23,19 +23,23 @@
     <script @cspNonce>(_=>{let a})()</script>
   </head>
   <body class="min-h-screen flex flex-col">
-    <header class="site-header border-b border-gray-200 dark:border-[#3E3E3A] h-14">
-      <div id="navbar" 
-        data-authenticated="{{ auth()->check() ? 'true' : 'false' }}" 
+    <header class="site-header sticky top-0 z-30 border-b border-border">
+      <div class="h-16" id="navbar"
+        data-authenticated="{{ auth()->check() ? 'true' : 'false' }}"
         data-sign-in-url="{{ \App\Support\SignIn::available() ? route('login') : '' }}"
-        data-sign-out-url="{{ route('logout') }}" 
-      />
+        data-sign-out-url="{{ route('logout') }}"
+        data-user-name="{{ auth()->user()?->name }}"
+        data-apps="{{ json_encode($switcherApps ?? []) }}"
+      ></div>
     </header>
 
-    <main class="flex-1 px-4 py-6 sm:px-6 lg:px-8">
-      @yield('content')
+    <main class="flex-1 px-safe pt-6 pb-16 sm:px-6 sm:pt-8 lg:px-8">
+      <div class="mx-auto w-full max-w-[70rem]">
+        @yield('content')
+      </div>
     </main>
 
-    <footer class="border-t border-gray-200 dark:border-[#3E3E3A] py-6 text-sm text-center text-gray-600 dark:text-[#A1A09A]">
+    <footer class="border-t border-border pt-6 pb-safe text-sm text-center text-muted-foreground">
       © {{ date('Y') }}
     </footer>
 

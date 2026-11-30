@@ -1,0 +1,248 @@
+/**
+ * Wire types for the `/api/v1` operations the web UI calls.
+ *
+ * These follow the field list in the shared build spec. The domain stream documents the
+ * final projection shapes in `docs/DOMAIN.md`; keep every API type in this one file so a
+ * shape change is a single edit.
+ *
+ * The owner and guest projections are separate types on purpose. An owner payload has no
+ * claim, availability or `guests`-audience fields at all, and the owner screens accept only
+ * `OwnerList`/`OwnerItem`, so the compiler stops claim UI from reaching an owner view.
+ */
+
+export type Ulid = string;
+
+/** ISO-8601 timestamp. */
+export type IsoDateTime = string;
+
+/** Calendar date, `YYYY-MM-DD`. */
+export type IsoDate = string;
+
+export const OCCASIONS = [
+  'birthday',
+  'christmas',
+  'wedding',
+  'baby_shower',
+  'mothers_day',
+  'fathers_day',
+  'anniversary',
+  'other',
+] as const;
+
+export type Occasion = (typeof OCCASIONS)[number];
+
+export type ListRole = 'owner' | 'guest';
+
+/** `guests` = "Family only" (owners never see it); `everyone` = "Ask {owner}". */
+export type Audience = 'guests' | 'everyone';
+
+export type MessageSource = 'web' | 'email' | 'api' | 'system';
+
+export interface Person {
+  id: number | string;
+  name: string;
+  /** Optional: the API may withhold addresses from guests. */
+  email?: string | null;
+}
+
+/** An application in the identity provider's registry, for the app switcher. */
+export interface SwitcherApp {
+  name: string;
+  url: string;
+  description?: string | null;
+  current?: boolean;
+}
+
+export interface Context {
+  user: Person;
+  apps?: SwitcherApp[];
+}
+
+// ---------------------------------------------------------------------------
+// Lists
+// ---------------------------------------------------------------------------
+
+interface ListBase {
+  id: Ulid;
+  title: string;
+  occasion: Occasion;
+  event_date: IsoDate | null;
+  description: string | null;
+  linked_url: string | null;
+  archived_at: IsoDateTime | null;
+  /** Owner-side people: one for most lists, two for a wedding registry. */
+  owners: Person[];
+  item_count: number;
+  member_count: number;
+}
+
+/** Dashboard card for a list the viewer owns. No claim data. */
+export interface OwnerListSummary extends ListBase {
+  role: 'owner';
+}
+
+/** Dashboard card for a list shared with the viewer. */
+export interface GuestListSummary extends ListBase {
+  role: 'guest';
+  /** Units still available across all items ("5 of 9 still available"). */
+  available_count: number;
+  /** Units wanted across all items. */
+  total_quantity: number;
+  /** Units the viewer has claimed. */
+  my_claim_count: number;
+}
+
+export type ListSummary = OwnerListSummary | GuestListSummary;
+
+export interface ListsIndex {
+  mine: OwnerListSummary[];
+  shared: GuestListSummary[];
+}
+
+export interface OwnerItem {
+  id: Ulid;
+  list_id: Ulid;
+  name: string;
+  url: string | null;
+  price_estimate_cents: number | null;
+  currency: string;
+  notes: string | null;
+  quantity: number;
+  position: number;
+  /** Count of `everyone`-audience messages: questions to the owner and answers. */
+  question_count: number;
+}
+
+export interface Claim {
+  user: Person;
+  quantity: number;
+  created_at: IsoDateTime;
+  /** True when this claim is the viewer's own. */
+  mine: boolean;
+}
+
+export interface GuestItem extends OwnerItem {
+  claims: Claim[];
+  /** `quantity` minus the sum of claims. */
+  available: number;
+  /** Units the viewer has claimed (0 when none). */
+  my_claim_quantity: number;
+  /** All messages in both audiences. */
+  message_count: number;
+}
+
+export interface OwnerList extends ListBase {
+  role: 'owner';
+  items: OwnerItem[];
+  /** Members who have not opened their invite yet. */
+  pending_member_count: number;
+}
+
+export interface GuestList extends ListBase {
+  role: 'guest';
+  items: GuestItem[];
+}
+
+export type ListDetail = OwnerList | GuestList;
+
+export interface ListInput {
+  title: string;
+  occasion: Occasion;
+  event_date?: IsoDate | null;
+  description?: string | null;
+  linked_url?: string | null;
+}
+
+// ---------------------------------------------------------------------------
+// Items
+// ---------------------------------------------------------------------------
+
+export interface ItemInput {
+  name: string;
+  url?: string | null;
+  price_estimate_cents?: number | null;
+  currency?: string;
+  notes?: string | null;
+  quantity?: number;
+}
+
+export interface ClaimResult {
+  item: GuestItem;
+}
+
+// ---------------------------------------------------------------------------
+// Messages
+// ---------------------------------------------------------------------------
+
+export interface Message {
+  id: Ulid;
+  item_id: Ulid;
+  /** Null for a `system` notice. */
+  author: Person | null;
+  /** True when the viewer wrote it. */
+  mine: boolean;
+  audience: Audience;
+  body: string;
+  source: MessageSource;
+  created_at: IsoDateTime;
+}
+
+export interface MessageThread {
+  role: ListRole;
+  list: Pick<ListBase, 'id' | 'title' | 'owners'>;
+  item: OwnerItem | GuestItem;
+  messages: Message[];
+  following: boolean;
+  muted: boolean;
+  /** Followers who would be emailed a new message, excluding the viewer. */
+  follower_count?: number;
+}
+
+export interface MessageInput {
+  body: string;
+  audience: Audience;
+}
+
+// ---------------------------------------------------------------------------
+// Members and invitations
+// ---------------------------------------------------------------------------
+
+export type MemberStatus = 'joined' | 'invited' | 'pending_signup';
+
+export interface Member {
+  id: number | string;
+  name: string | null;
+  email: string;
+  role: ListRole;
+  status: MemberStatus;
+  invited_at: IsoDateTime | null;
+  joined_at: IsoDateTime | null;
+}
+
+export interface InviteSuggestion {
+  user_id: number | string;
+  name: string;
+  email: string;
+  /** How many lists the viewer shares with this person. */
+  shared_list_count: number;
+  /** A few of those list titles, for "On 4 lists with you · Jack's 35th, …". */
+  shared_list_titles: string[];
+}
+
+export interface InviteInput {
+  emails: string[];
+  note?: string | null;
+}
+
+export interface InviteResult {
+  members: Member[];
+}
+
+// ---------------------------------------------------------------------------
+// Envelope
+// ---------------------------------------------------------------------------
+
+/** Every operation answers `{ data: T }`. */
+export interface Envelope<T> {
+  data: T;
+}

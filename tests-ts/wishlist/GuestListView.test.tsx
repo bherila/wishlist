@@ -1,0 +1,106 @@
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+
+import type { GuestItem } from '@/api/types';
+import { GuestListView } from '@/wishlist/GuestListView';
+import { applyClaim, applyRelease, matchesFilter } from '@/wishlist/projection';
+import { TOAST_MS } from '@/wishlist/useGuestClaims';
+
+import { claimedByOther, guestItem, guestList, ME, SENTINEL_CLAIMER } from './fixtures';
+
+function fakeClient(overrides: Partial<{ claim: jest.Mock; release: jest.Mock }> = {}) {
+  return {
+    claim: overrides.claim ?? jest.fn((id: string) => Promise.resolve(applyClaim(guestItem({ id }), ME))),
+    release: overrides.release ?? jest.fn((id: string) => Promise.resolve(guestItem({ id }))),
+  };
+}
+
+function card(name: string): HTMLElement {
+  return screen.getByRole('heading', { name }).closest('li') as HTMLElement;
+}
+
+describe('GuestListView claim flow', () => {
+  it('claims, shows the undo toast, and undo puts it back', async () => {
+    const client = fakeClient();
+    render(<GuestListView list={guestList()} me={ME} client={client} />);
+
+    fireEvent.click(within(card('E-reader with warm light')).getByRole('button', { name: /I'll get this/ }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent('You\'re getting “E-reader with warm light”');
+    expect(within(card('E-reader with warm light')).getByText("You're getting this")).toBeInTheDocument();
+    expect(client.claim).toHaveBeenCalledWith('01JDEXAMPLE0000000000ITEM1', 1);
+    expect(within(screen.getByRole('complementary', { name: 'Your gifts' })).getByText('E-reader with warm light')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(client.release).toHaveBeenCalledWith('01JDEXAMPLE0000000000ITEM1'));
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(within(card('E-reader with warm light')).getByRole('button', { name: /I'll get this/ })).toBeInTheDocument();
+  });
+
+  it('"Put it back" releases a claim of mine', async () => {
+    const mine = applyClaim(guestItem(), ME);
+    const client = fakeClient();
+    render(<GuestListView list={guestList([mine])} me={ME} client={client} />);
+
+    fireEvent.click(screen.getByRole('button', { name: /Put it back/ }));
+    await waitFor(() => expect(client.release).toHaveBeenCalledTimes(1));
+    expect(screen.getByRole('button', { name: /I'll get this/ })).toBeInTheDocument();
+  });
+
+  it('rolls back and reports when the server refuses a claim', async () => {
+    const client = fakeClient({ claim: jest.fn(() => Promise.reject('Someone just claimed this.')) });
+    render(<GuestListView list={guestList()} me={ME} client={client} />);
+
+    fireEvent.click(within(card('E-reader with warm light')).getByRole('button', { name: /I'll get this/ }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Someone just claimed this.');
+    expect(within(card('E-reader with warm light')).getByRole('button', { name: /I'll get this/ })).toBeInTheDocument();
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  it('dismisses the toast on its own', async () => {
+    jest.useFakeTimers();
+    try {
+      render(<GuestListView list={guestList()} me={ME} client={fakeClient()} />);
+      fireEvent.click(within(card('E-reader with warm light')).getByRole('button', { name: /I'll get this/ }));
+      await act(async () => {});
+      expect(screen.getByRole('status')).toBeInTheDocument();
+      act(() => jest.advanceTimersByTime(TOAST_MS + 1));
+      expect(screen.queryByRole('status')).toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('shows who claimed an item and filters by status', () => {
+    render(<GuestListView list={guestList()} me={ME} client={fakeClient()} />);
+    expect(within(card('Ceramic pour-over coffee set')).getByText(`Claimed by ${SENTINEL_CLAIMER}`)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Available · 1/ }));
+    expect(screen.queryByRole('heading', { name: 'Ceramic pour-over coffee set' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Claimed · 1/ }));
+    expect(screen.queryByRole('heading', { name: 'E-reader with warm light' })).toBeNull();
+  });
+
+  it('shows a progress bar for quantity > 1', () => {
+    const settings: GuestItem = claimedByOther({ name: 'Place settings', quantity: 8, available: 5, claims: [{ user: { id: 3, name: 'Sam' }, quantity: 3, created_at: '2026-11-28T10:00:00Z', mine: false }] });
+    render(<GuestListView list={guestList([settings])} me={ME} client={fakeClient()} />);
+    const bar = screen.getByRole('progressbar');
+    expect(bar).toHaveAttribute('aria-valuenow', '3');
+    expect(bar).toHaveAttribute('aria-valuemax', '8');
+    expect(screen.getByText(/5 of 8 still needed/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /I'll get one/ })).toBeInTheDocument();
+  });
+});
+
+describe('claim state helpers', () => {
+  it('claim then release restores availability', () => {
+    const item = guestItem({ quantity: 3, available: 3 });
+    const claimed = applyClaim(item, ME, 2);
+    expect(claimed).toMatchObject({ available: 1, my_claim_quantity: 2 });
+    expect(matchesFilter(claimed, 'claimed')).toBe(true);
+    expect(applyRelease(claimed)).toMatchObject({ available: 3, my_claim_quantity: 0, claims: [] });
+  });
+
+  it('never claims more than is available', () => {
+    expect(applyClaim(claimedByOther(), ME)).toEqual(claimedByOther());
+  });
+});
