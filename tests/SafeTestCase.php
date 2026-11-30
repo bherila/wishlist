@@ -47,6 +47,10 @@ abstract class SafeTestCase extends BaseTestCase
         $driverName = $connection->getDriverName();
         $database = $connection->getDatabaseName();
 
+        if ($driverName === 'mariadb' && $this->isDisposableMariaDbLane()) {
+            return;
+        }
+
         if ($driverName !== 'sqlite') {
             throw new RuntimeException(
                 "SAFETY ERROR: Tests must use SQLite, but '{$driverName}' connection is active. ".
@@ -66,6 +70,20 @@ abstract class SafeTestCase extends BaseTestCase
                 '  <env name="DB_DATABASE" value=":memory:"/>'
             );
         }
+    }
+
+    /**
+     * The CI MariaDB lane (phpunit.mariadb.xml) runs against a throwaway service container.
+     * Allow it only when the lane flag is set, the server is on the loopback interface and the
+     * database is named `*_test`, so a stray DB_* in a developer's shell cannot reach a real one.
+     */
+    private function isDisposableMariaDbLane(): bool
+    {
+        $config = DB::connection()->getConfig();
+
+        return ($_ENV['MARIADB_TEST_LANE'] ?? getenv('MARIADB_TEST_LANE')) === '1'
+            && in_array($config['host'] ?? null, ['127.0.0.1', 'localhost', '::1'], true)
+            && str_ends_with((string) ($config['database'] ?? ''), '_test');
     }
 
     /**

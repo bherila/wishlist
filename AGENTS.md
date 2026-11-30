@@ -55,7 +55,7 @@ composer test      # PHPUnit through ParaTest (--parallel)
 1. Never run `php artisan migrate` or `php artisan schema:dump` unless the user explicitly requests it.
 2. When explicitly requested, use SQLite only: `php artisan migrate --database=sqlite --no-interaction`.
 3. For schema dumps: `php artisan schema:dump --database=sqlite` — never use `--prune`.
-4. Tests must use SQLite in-memory. Do not configure tests to use any other driver.
+4. Tests must use SQLite in-memory. The one exception is CI's `Backend (MariaDB)` lane (`phpunit.mariadb.xml`, a loopback service container, database named `*_test`, `MARIADB_TEST_LANE=1`), enforced by `tests/SafeTestCase.php`. Do not configure tests to use any other driver.
 
 ## Laravel conventions
 
