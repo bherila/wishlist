@@ -1,0 +1,133 @@
+<?php
+
+namespace Tests\Feature\Domain;
+
+use App\Domain\Lists\Actions\ClaimItem;
+use App\Domain\Lists\Actions\CreateItem;
+use App\Domain\Lists\Actions\DeleteItem;
+use App\Domain\Lists\Actions\ListMessages;
+use App\Domain\Lists\Actions\ReorderItems;
+use App\Domain\Lists\Actions\UpdateItem;
+use App\Domain\Lists\Events\ItemAdded;
+use App\Domain\Lists\Events\ItemChangedAfterClaim;
+use App\Domain\Lists\Events\MessagePosted;
+use App\Domain\Lists\MessageAudience;
+use App\Domain\Lists\MessageSource;
+use App\Models\Item;
+use App\Models\ItemMessage;
+use App\Models\ListEvent;
+use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Validation\ValidationException;
+
+final class ItemActionsTest extends DomainTestCase
+{
+    public function test_an_owner_adds_items_in_order(): void
+    {
+        Event::fake([ItemAdded::class]);
+
+        $first = app(CreateItem::class)->handle($this->owner, $this->list, ['name' => 'Kettle', 'price_estimate_cents' => 4500, 'quantity' => 2]);
+        $second = app(CreateItem::class)->handle($this->owner, $this->list, ['name' => 'Mugs']);
+
+        $this->assertSame(['Kettle', 2, 'USD'], [$first['name'], $first['quantity'], $first['currency']]);
+        $this->assertGreaterThan($first['position'], $second['position']);
+        $this->assertArrayNotHasKey('claims', $first);
+        Event::assertDispatchedTimes(ItemAdded::class, 2);
+    }
+
+    public function test_item_input_is_validated(): void
+    {
+        foreach ([['name' => ''], ['name' => 'x', 'quantity' => 0], ['name' => 'x', 'price_estimate_cents' => -1], ['name' => 'x', 'url' => 'javascript:alert(1)'], ['name' => str_repeat('n', 201)]] as $input) {
+            try {
+                app(CreateItem::class)->handle($this->owner, $this->list, $input);
+                $this->fail('Accepted '.json_encode($input));
+            } catch (ValidationException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+    }
+
+    public function test_a_guest_cannot_add_edit_delete_or_reorder(): void
+    {
+        $item = Item::factory()->create(['list_id' => $this->list->id]);
+        foreach ([
+            fn () => app(CreateItem::class)->handle($this->guest, $this->list, ['name' => 'x']),
+            fn () => app(UpdateItem::class)->handle($this->guest, $item, ['name' => 'x']),
+            fn () => app(DeleteItem::class)->handle($this->guest, $item),
+            fn () => app(ReorderItems::class)->handle($this->guest, $this->list, ['item_ids' => [$item->id]]),
+        ] as $call) {
+            try {
+                $call();
+                $this->fail('A guest changed an item.');
+            } catch (AuthorizationException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+    }
+
+    public function test_a_stranger_gets_not_found(): void
+    {
+        $item = Item::factory()->create(['list_id' => $this->list->id]);
+
+        $this->expectException(ModelNotFoundException::class);
+        app(UpdateItem::class)->handle($this->stranger, $item, ['name' => 'x']);
+    }
+
+    public function test_editing_a_claimed_item_tells_claimers_in_the_guests_lane_only(): void
+    {
+        $item = Item::factory()->create(['list_id' => $this->list->id]);
+        app(ClaimItem::class)->handle($this->guest, $item);
+        Event::fake([ItemChangedAfterClaim::class, MessagePosted::class]);
+
+        $asOwner = app(UpdateItem::class)->handle($this->owner, $item, ['name' => 'Blue kettle']);
+
+        $notice = ItemMessage::query()->sole();
+        $this->assertSame(MessageAudience::Guests, $notice->audience);
+        $this->assertSame(MessageSource::System, $notice->source);
+        $this->assertNull($notice->author_id);
+        $this->assertStringContainsString('Olive Owner changed this item', $notice->body);
+        $this->assertSame(0, $asOwner['question_count']);
+        $this->assertSame([], app(ListMessages::class)->handle($this->owner, $item));
+        $this->assertCount(1, app(ListMessages::class)->handle($this->guest, $item));
+        Event::assertDispatched(ItemChangedAfterClaim::class, fn (ItemChangedAfterClaim $e) => $e->change === 'updated' && $e->claimerIds === [$this->guest->id]);
+        Event::assertDispatched(MessagePosted::class);
+        $this->assertTrue(ListEvent::query()->where('type', 'item_edited')->exists());
+    }
+
+    public function test_editing_an_unclaimed_item_posts_nothing_and_a_no_op_edit_records_nothing(): void
+    {
+        $item = Item::factory()->create(['list_id' => $this->list->id, 'name' => 'Same']);
+
+        app(UpdateItem::class)->handle($this->owner, $item, ['name' => 'Same']);
+        app(UpdateItem::class)->handle($this->owner, $item, ['name' => 'Different']);
+
+        $this->assertSame(0, ItemMessage::query()->count());
+        $this->assertSame(1, ListEvent::query()->where('type', 'item_edited')->count());
+    }
+
+    public function test_deleting_a_claimed_item_soft_deletes_and_tells_claimers(): void
+    {
+        $item = Item::factory()->create(['list_id' => $this->list->id]);
+        app(ClaimItem::class)->handle($this->guest, $item);
+
+        $this->assertSame(['id' => $item->id, 'deleted' => true], app(DeleteItem::class)->handle($this->owner, $item));
+
+        $this->assertSoftDeleted($item);
+        $this->assertStringContainsString('removed this item', ItemMessage::query()->sole()->body);
+        $this->expectException(ModelNotFoundException::class);
+        app(ListMessages::class)->handle($this->guest, $item->fresh() ?? $item);
+    }
+
+    public function test_reorder_needs_every_item_exactly_once(): void
+    {
+        $a = Item::factory()->create(['list_id' => $this->list->id, 'position' => 1]);
+        $b = Item::factory()->create(['list_id' => $this->list->id, 'position' => 2]);
+
+        $result = app(ReorderItems::class)->handle($this->owner, $this->list, ['item_ids' => [$b->id, $a->id]]);
+        $this->assertSame([$b->id, $a->id], array_column($result['items'], 'id'));
+
+        $this->expectException(ValidationException::class);
+        app(ReorderItems::class)->handle($this->owner, $this->list, ['item_ids' => [$a->id]]);
+    }
+}

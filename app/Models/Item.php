@@ -1,0 +1,80 @@
+<?php
+
+namespace App\Models;
+
+use Database\Factories\ItemFactory;
+use Illuminate\Database\Eloquent\Concerns\HasUlids;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Carbon;
+
+/**
+ * An item on a list. Claims and messages hang off it, but must never change its updated_at
+ * (an owner could infer a claim from it): there is deliberately no `$touches` here or on them.
+ *
+ * @property string $id
+ * @property string $list_id
+ * @property string $name
+ * @property string|null $url
+ * @property int|null $price_estimate_cents
+ * @property string $currency
+ * @property string|null $notes
+ * @property int $quantity
+ * @property int $position
+ * @property Carbon $created_at
+ * @property Carbon $updated_at
+ * @property Carbon|null $deleted_at
+ * @property-read WishList $list
+ */
+class Item extends Model
+{
+    /** @use HasFactory<ItemFactory> */
+    use HasFactory;
+
+    use HasUlids;
+    use SoftDeletes;
+
+    protected $fillable = ['name', 'url', 'price_estimate_cents', 'currency', 'notes', 'quantity', 'position'];
+
+    protected $attributes = [
+        'currency' => 'USD',
+        'quantity' => 1,
+        'position' => 0,
+    ];
+
+    protected function casts(): array
+    {
+        return [
+            'price_estimate_cents' => 'integer',
+            'quantity' => 'integer',
+            'position' => 'integer',
+        ];
+    }
+
+    /** @return BelongsTo<WishList, $this> */
+    public function list(): BelongsTo
+    {
+        return $this->belongsTo(WishList::class, 'list_id');
+    }
+
+    /** @return HasMany<Claim, $this> */
+    public function claims(): HasMany
+    {
+        return $this->hasMany(Claim::class);
+    }
+
+    /** @return HasMany<ItemMessage, $this> */
+    public function messages(): HasMany
+    {
+        return $this->hasMany(ItemMessage::class);
+    }
+
+    /** @return HasMany<ItemFollower, $this> */
+    public function followers(): HasMany
+    {
+        return $this->hasMany(ItemFollower::class);
+    }
+}

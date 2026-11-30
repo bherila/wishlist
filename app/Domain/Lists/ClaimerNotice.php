@@ -1,0 +1,52 @@
+<?php
+
+namespace App\Domain\Lists;
+
+use App\Domain\Lists\Events\ItemChangedAfterClaim;
+use App\Domain\Lists\Events\MessagePosted;
+use App\Models\Item;
+use App\Models\ItemMessage;
+use App\Models\User;
+
+/**
+ * When an owner edits or deletes a claimed item, the claimers hear about it in the `guests`
+ * lane as a system message. The owner sees nothing different.
+ */
+final class ClaimerNotice
+{
+    /**
+     * Post the notice inside the caller's transaction; null when nobody had claimed the item.
+     *
+     * @param  ItemChangedAfterClaim::UPDATED|ItemChangedAfterClaim::DELETED  $change
+     */
+    public static function post(Item $item, User $editor, string $change): ?ItemChangedAfterClaim
+    {
+        /** @var list<int> $claimerIds */
+        $claimerIds = $item->claims()->orderBy('id')->pluck('user_id')->map(fn ($id): int => (int) $id)->all();
+        if ($claimerIds === []) {
+            return null;
+        }
+
+        $body = $change === ItemChangedAfterClaim::DELETED
+            ? sprintf('%s removed this item after you claimed it.', $editor->name)
+            : sprintf('%s changed this item after you claimed it.', $editor->name);
+
+        $notice = new ItemMessage([
+            'item_id' => $item->id,
+            'author_id' => null,
+            'audience' => MessageAudience::Guests,
+            'body' => $body,
+            'source' => MessageSource::System,
+        ]);
+        $notice->save();
+
+        return new ItemChangedAfterClaim($item, $editor, $change, $claimerIds, $notice);
+    }
+
+    /** Fire the events after the transaction has committed. */
+    public static function dispatch(ItemChangedAfterClaim $event): void
+    {
+        MessagePosted::dispatch($event->notice);
+        event($event);
+    }
+}
