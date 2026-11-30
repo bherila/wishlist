@@ -1,0 +1,206 @@
+<?php
+
+namespace App\Domain\Lists\Projections;
+
+use App\Domain\Lists\ListViewer;
+use App\Domain\Lists\MemberRole;
+use App\Domain\Lists\MessageAudience;
+use App\Models\Item;
+use App\Models\ItemMessage;
+use App\Models\ListMember;
+use App\Models\WishList;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Collection;
+
+/**
+ * The owner-side projection, and the base every other projection extends. Everything here is
+ * safe for an owner: list and item fields, `everyone`-audience messages, members. Nothing here
+ * may read claims, followers, list_events or `guests`-audience messages; the owner-blind census
+ * test (tests/Feature/Privacy) holds it to that.
+ */
+class OwnerProjection implements ListProjection
+{
+    public function __construct(protected readonly ListViewer $viewer) {}
+
+    public function wishList(): WishList
+    {
+        return $this->viewer->list;
+    }
+
+    public function list(): array
+    {
+        $list = $this->viewer->list;
+        $items = $this->loadItems();
+
+        return $this->listFields($list) + [
+            'viewer' => $this->viewerFields(),
+            'owners' => $this->owners(),
+            'items' => $items->map(fn (Item $item): array => $this->item($item))->values()->all(),
+        ];
+    }
+
+    public function card(): array
+    {
+        $list = $this->viewer->list;
+
+        return [
+            'id' => $list->id,
+            'title' => $list->title,
+            'occasion' => $list->occasion->value,
+            'event_date' => $list->event_date?->toDateString(),
+            'archived_at' => $list->archived_at?->toJSON(),
+            'role' => $this->viewer->role->value,
+            'owners' => $this->owners(),
+            'item_count' => $list->items()->count(),
+            'shared_with_count' => $list->activeMembers()->where('role', MemberRole::Guest->value)->count(),
+        ];
+    }
+
+    public function item(Item $item): array
+    {
+        return [
+            'id' => $item->id,
+            'list_id' => $item->list_id,
+            'name' => $item->name,
+            'url' => $item->url,
+            'price_estimate_cents' => $item->price_estimate_cents,
+            'currency' => $item->currency,
+            'notes' => $item->notes,
+            'quantity' => $item->quantity,
+            'position' => $item->position,
+            'created_at' => $item->created_at->toJSON(),
+            'updated_at' => $item->updated_at->toJSON(),
+            'questions_count' => $this->countMessages($item, MessageAudience::Everyone),
+        ];
+    }
+
+    public function messages(Item $item): array
+    {
+        return $item->messages()
+            ->whereIn('audience', array_map(fn (MessageAudience $a): string => $a->value, $this->viewer->readableAudiences()))
+            ->with('author')
+            ->orderBy('created_at')
+            ->orderBy('id')
+            ->limit(1000)
+            ->get()
+            ->map(fn (ItemMessage $message): array => $this->message($message))
+            ->values()
+            ->all();
+    }
+
+    public function message(ItemMessage $message): array
+    {
+        if (! $this->viewer->canRead($message->audience)) {
+            throw new \LogicException('A message outside the viewer\'s audiences must not be projected.');
+        }
+
+        $author = $message->author;
+
+        return [
+            'id' => $message->id,
+            'item_id' => $message->item_id,
+            'audience' => $message->audience->value,
+            'body' => $message->body,
+            'source' => $message->source->value,
+            'via_email' => $message->source->value === 'email',
+            'is_system' => $message->author_id === null,
+            'author' => $author === null ? null : ['id' => $author->id, 'name' => $author->name],
+            'created_at' => $message->created_at->toJSON(),
+        ];
+    }
+
+    public function members(): array
+    {
+        return $this->viewer->list->activeMembers()
+            ->with('user')
+            ->orderByRaw("case when role = 'owner' then 0 else 1 end")
+            ->orderBy('id')
+            ->limit(1000)
+            ->get()
+            ->map(fn (ListMember $member): array => $this->member($member))
+            ->values()
+            ->all();
+    }
+
+    public function member(ListMember $member): array
+    {
+        return [
+            'id' => $member->id,
+            'user_id' => $member->user_id,
+            'name' => $member->user?->name,
+            'email' => $this->viewer->isOwner() || $member->user_id === $this->viewer->user->id ? $member->email : null,
+            'role' => $member->role->value,
+            'status' => $member->status(),
+            'invited_at' => $member->invited_at?->toJSON(),
+            'joined_at' => $member->joined_at?->toJSON(),
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    protected function listFields(WishList $list): array
+    {
+        return [
+            'id' => $list->id,
+            'title' => $list->title,
+            'occasion' => $list->occasion->value,
+            'event_date' => $list->event_date?->toDateString(),
+            'description' => $list->description,
+            'linked_url' => $list->linked_url,
+            'archived_at' => $list->archived_at?->toJSON(),
+            'created_at' => $list->created_at->toJSON(),
+            'updated_at' => $list->updated_at->toJSON(),
+        ];
+    }
+
+    /** @return array{role: string, member_id: int|null} */
+    protected function viewerFields(): array
+    {
+        return ['role' => $this->viewer->role->value, 'member_id' => $this->viewer->member?->id];
+    }
+
+    /** @return array<int, array{id: int|null, name: string|null}> */
+    protected function owners(): array
+    {
+        return $this->viewer->list->owners()
+            ->with('user')
+            ->orderBy('id')
+            ->get()
+            ->map(fn (ListMember $m): array => ['id' => $m->user_id, 'name' => $m->user?->name])
+            ->values()
+            ->all();
+    }
+
+    /** @return Collection<int, Item> */
+    protected function loadItems(): Collection
+    {
+        $query = $this->viewer->list->items();
+        foreach ($this->viewer->readableAudiences() as $audience) {
+            $query->withCount(['messages as '.$audience->value.'_messages_count' => fn ($q) => $q->where('audience', $audience->value)]);
+        }
+
+        return $this->eagerLoad($query)
+            ->orderBy('position')
+            ->orderBy('created_at')
+            ->limit(2000)
+            ->get();
+    }
+
+    /**
+     * @param  HasMany<Item, WishList>  $query
+     * @return HasMany<Item, WishList>
+     */
+    protected function eagerLoad(HasMany $query): HasMany
+    {
+        return $query;
+    }
+
+    protected function countMessages(Item $item, MessageAudience $audience): int
+    {
+        $preloaded = $item->getAttribute($audience->value.'_messages_count');
+        if ($preloaded !== null) {
+            return (int) $preloaded;
+        }
+
+        return $item->messages()->where('audience', $audience->value)->count();
+    }
+}
