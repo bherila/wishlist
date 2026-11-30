@@ -155,4 +155,20 @@ final class MemberActionsTest extends DomainTestCase
         app(RemoveMember::class)->handle($this->owner, $self->fresh() ?? $self);
         $this->assertNotNull($self->fresh()?->removed_at);
     }
+
+    public function test_suggestion_search_treats_underscore_percent_and_bang_literally(): void
+    {
+        $other = WishList::factory()->ownedBy($this->owner)->create();
+        $people = [];
+        foreach (['a_b%c!d@example.test', 'axbyc!d@example.test', 'aybzzzc!d@example.test', 'a_b%cxd@example.test'] as $i => $email) {
+            $people[$email] = User::factory()->create(['name' => "Person {$i}", 'email' => $email]);
+            ListMember::factory()->forUser($people[$email])->create(['list_id' => $other->id]);
+        }
+        $ids = fn (string $query): array => array_column(app(SuggestInvitees::class)->handle($this->owner, $this->list, ['query' => $query]), 'user_id');
+
+        $this->assertEqualsCanonicalizing([$people['a_b%c!d@example.test']->id, $people['a_b%cxd@example.test']->id], $ids('a_b'), '`_` must not match any character.');
+        $this->assertEqualsCanonicalizing([$people['a_b%c!d@example.test']->id, $people['a_b%cxd@example.test']->id], $ids('a_b%c'), '`%` must not match any run.');
+        $this->assertSame([$people['a_b%c!d@example.test']->id], $ids('a_b%c!d'), '`!` must match itself.');
+        $this->assertSame([], $ids('a%c'));
+    }
 }
