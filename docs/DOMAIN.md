@@ -166,7 +166,7 @@ All events dispatch after the transaction commits. The domain defines and fires 
 | `InvitationRequested` | `member`, `list`, `inviter`, `resend`, `note`; `hasAccount()` | Send the invitation; for a pending row, call the provider. |
 | `ItemChangedAfterClaim` | `item`, `editor`, `change` (`updated`/`deleted`), `claimerIds`, `notice` | `notice` has already gone out through `MessagePosted`, so don't email it twice. |
 | `ItemAdded` | `item`, `owner` | For "new items on shared lists". |
-| `MemberRemoved` | `member`, `remover` | Rotate the member's reply tokens, and revoke a pending provider invitation. |
+| `MemberRemoved` | `member`, `remover`, `providerInvitationId` | Rotate the member's reply tokens, and revoke the pending provider invitation the removal ended (captured at removal, so a late revoke never touches a re-invitation). |
 
 The listeners are in `app/Listeners/Lists`, registered by event discovery
 (`tests/Feature/Lists/ListenerRegistrationTest.php` pins each event's listeners, once):

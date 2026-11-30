@@ -5,7 +5,9 @@ namespace Tests\Feature\Lists;
 use App\Domain\Lists\Actions\InviteMember;
 use App\Domain\Lists\Actions\RemoveMember;
 use App\Domain\Lists\Actions\ResendInvitation;
+use App\Domain\Lists\Events\MemberRemoved;
 use App\Domain\Lists\Invitations\ProviderInvitationStatus;
+use App\Listeners\Lists\RevokeProviderInvitation;
 use App\Mail\InvitationMail;
 use App\Models\ListMember;
 use App\Models\NotificationPreference;
@@ -144,5 +146,60 @@ final class InvitationDeliveryTest extends WiringTestCase
         $this->provider->assertRevoked(1, actor: 'sub'.$this->coOwner->id);
         $this->assertNull($row->refresh()->provider_invitation_link);
         $this->assertSame('revoked', $this->provider->invitation(1)['status'] ?? null);
+    }
+
+    public function test_a_delayed_revoke_leaves_a_re_invitation_of_the_same_address_alone(): void
+    {
+        $member = app(InviteMember::class)->handle($this->owner, $this->list, ['email' => 'pending@example.test']);
+        $row = ListMember::query()->findOrFail((int) $member['id']);
+        $this->assertSame(1, $row->provider_invitation_id);
+
+        // The removal's revoke is held up (a provider outage); meanwhile the owner invites the address again.
+        // Only MemberRemoved is held back; InvitationRequested still reaches SendInvitation.
+        Event::fake([MemberRemoved::class]);
+        app(RemoveMember::class)->handle($this->owner, $row);
+        $stale = $this->removals()[0];
+        app(InviteMember::class)->handle($this->owner, $this->list, ['email' => 'pending@example.test']);
+        $row->refresh();
+        $this->assertNull($row->removed_at);
+        $this->assertSame(1, $row->provider_invitation_id, 'The re-invitation resent the same provider invitation.');
+
+        app(RevokeProviderInvitation::class)->handle($stale);
+
+        $this->assertNotSame('revoked', $this->provider->invitation(1)['status'] ?? null);
+        $this->assertSame([], $this->provider->calls('revoke'));
+        $this->assertNotNull($row->refresh()->provider_invitation_link);
+    }
+
+    public function test_a_stale_revoke_after_a_second_removal_revokes_only_the_invitation_it_ended(): void
+    {
+        $member = app(InviteMember::class)->handle($this->owner, $this->list, ['email' => 'pending@example.test']);
+        $row = ListMember::query()->findOrFail((int) $member['id']);
+
+        Event::fake([MemberRemoved::class]);
+        app(RemoveMember::class)->handle($this->owner, $row);
+
+        // The provider lost invitation 1, so the re-invitation is a new one (2), which is removed in turn.
+        $this->provider->refuseNext('resend', ApplicationInvitationError::InvitationNotFound);
+        app(InviteMember::class)->handle($this->owner, $this->list, ['email' => 'pending@example.test']);
+        $this->assertSame(2, $row->refresh()->provider_invitation_id);
+        app(RemoveMember::class)->handle($this->owner, $row);
+        [$first, $second] = $this->removals();
+
+        // The first removal's revoke arrives late: it ends invitation 1 and leaves 2 and its link alone.
+        app(RevokeProviderInvitation::class)->handle($first);
+        $this->assertSame([1], array_column($this->provider->calls('revoke'), 'invitation_id'));
+        $this->assertNotSame('revoked', $this->provider->invitation(2)['status'] ?? null);
+        $this->assertNotNull($row->refresh()->provider_invitation_link);
+
+        app(RevokeProviderInvitation::class)->handle($second);
+        $this->assertSame('revoked', $this->provider->invitation(2)['status'] ?? null);
+        $this->assertNull($row->refresh()->provider_invitation_link);
+    }
+
+    /** @return list<MemberRemoved> */
+    private function removals(): array
+    {
+        return array_values(Event::dispatched(MemberRemoved::class)->map(fn (array $args): MemberRemoved => $args[0])->all());
     }
 }
