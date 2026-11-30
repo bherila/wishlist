@@ -1,0 +1,95 @@
+import type { GuestItem, Message, OwnerItem, OwnerList } from '@/api/types';
+
+/**
+ * Defence in depth for the owner view. The server's owner projection already omits claim
+ * data; these copy only the owner-visible fields, so a payload that wrongly carries claims
+ * still cannot reach an owner screen.
+ */
+export function toOwnerItem(item: OwnerItem): OwnerItem {
+  return {
+    id: item.id,
+    list_id: item.list_id,
+    name: item.name,
+    url: item.url,
+    price_estimate_cents: item.price_estimate_cents,
+    currency: item.currency,
+    notes: item.notes,
+    quantity: item.quantity,
+    position: item.position,
+    question_count: item.question_count ?? 0,
+  };
+}
+
+export function toOwnerList(list: OwnerList): OwnerList {
+  return {
+    id: list.id,
+    role: 'owner',
+    title: list.title,
+    occasion: list.occasion,
+    event_date: list.event_date,
+    description: list.description,
+    linked_url: list.linked_url,
+    archived_at: list.archived_at,
+    owners: list.owners ?? [],
+    item_count: list.item_count,
+    member_count: list.member_count,
+    pending_member_count: list.pending_member_count ?? 0,
+    items: (list.items ?? []).map(toOwnerItem),
+  };
+}
+
+/** Owners see only `everyone`-audience messages. */
+export function ownerVisibleMessages(messages: Message[]): Message[] {
+  return messages.filter((m) => m.audience === 'everyone');
+}
+
+// ---------------------------------------------------------------------------
+// Guest claim state
+// ---------------------------------------------------------------------------
+
+export type ClaimStatus = 'available' | 'mine' | 'taken';
+
+export function claimStatus(item: GuestItem): ClaimStatus {
+  if (item.my_claim_quantity > 0) return 'mine';
+  return item.available > 0 ? 'available' : 'taken';
+}
+
+export type ItemFilter = 'all' | 'available' | 'claimed';
+
+export function matchesFilter(item: GuestItem, filter: ItemFilter): boolean {
+  if (filter === 'all') return true;
+  if (filter === 'available') return item.available > 0 && item.my_claim_quantity === 0;
+  return item.claims.length > 0;
+}
+
+/** The optimistic result of the viewer claiming `quantity` more of an item. */
+export function applyClaim(
+  item: GuestItem,
+  me: { id: number | string; name: string },
+  quantity = 1,
+  now = new Date().toISOString(),
+): GuestItem {
+  const take = Math.min(quantity, item.available);
+  if (take <= 0) return item;
+  const existing = item.claims.find((c) => c.mine);
+  const claims = existing
+    ? item.claims.map((c) => (c.mine ? { ...c, quantity: c.quantity + take } : c))
+    : [...item.claims, { user: { id: me.id, name: me.name }, quantity: take, created_at: now, mine: true }];
+  return { ...item, claims, available: item.available - take, my_claim_quantity: item.my_claim_quantity + take };
+}
+
+/** The optimistic result of "Put it back": the viewer's whole claim is released. */
+export function applyRelease(item: GuestItem): GuestItem {
+  if (item.my_claim_quantity === 0) return item;
+  return {
+    ...item,
+    claims: item.claims.filter((c) => !c.mine),
+    available: Math.min(item.quantity, item.available + item.my_claim_quantity),
+    my_claim_quantity: 0,
+  };
+}
+
+/** Claimed units, for the quantity progress bar. */
+export function claimedUnits(item: GuestItem): number {
+  return Math.max(0, item.quantity - item.available);
+}

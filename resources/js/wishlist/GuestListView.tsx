@@ -1,0 +1,295 @@
+import { Check, ChevronLeft, ExternalLink, Gift, MessageCircle, ShieldCheck, Undo2, X } from 'lucide-react';
+import { useMemo, useState } from 'react';
+
+import type { GuestItem, GuestList, Person } from '@/api/types';
+import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
+
+import { Avatar } from './Avatar';
+import {
+  availabilityLabel,
+  formatEventDate,
+  formatPrice,
+  formatTimestamp,
+  linkDomain,
+  messageLabel,
+  ownerNames,
+  plural,
+  safeHref,
+} from './format';
+import { LinkedAppCard } from './LinkedAppCard';
+import { OccasionBadge } from './occasions';
+import { claimedUnits, claimStatus, type ItemFilter, matchesFilter } from './projection';
+import { type ClaimApi, useGuestClaims } from './useGuestClaims';
+
+interface GuestListViewProps {
+  list: GuestList;
+  me: Pick<Person, 'id' | 'name'>;
+  client: ClaimApi;
+}
+
+export function GuestListView({ list, me, client }: GuestListViewProps) {
+  const { items, toast, error, busy, claim, release, undo, dismiss, clearError } = useGuestClaims(list.items, me, client);
+  const [filter, setFilter] = useState<ItemFilter>('all');
+  const owner = ownerNames(list.owners);
+
+  const counts = useMemo(
+    () => ({
+      all: items.length,
+      available: items.filter((i) => matchesFilter(i, 'available')).length,
+      claimed: items.filter((i) => matchesFilter(i, 'claimed')).length,
+    }),
+    [items],
+  );
+  const availableUnits = items.reduce((n, i) => n + i.available, 0);
+  const totalUnits = items.reduce((n, i) => n + i.quantity, 0);
+  const mine = items.filter((i) => i.my_claim_quantity > 0);
+  const visible = items.filter((i) => matchesFilter(i, filter));
+  const date = formatEventDate(list.event_date);
+
+  return (
+    <div className='flex flex-col gap-6'>
+      <a href='/' className='inline-flex min-h-11 items-center gap-1 self-start text-sm font-medium'>
+        <ChevronLeft className='size-4' aria-hidden='true' />
+        Shared with you
+      </a>
+
+      <header className='flex flex-col gap-2.5'>
+        <div className='flex flex-wrap items-center gap-2.5'>
+          <Avatar name={list.owners[0]?.name} />
+          <span className='text-[15px] text-muted-foreground'>{owner}'s list</span>
+          <OccasionBadge occasion={list.occasion} />
+        </div>
+        <h1 className='text-3xl leading-tight font-bold tracking-tight text-balance sm:text-4xl'>{list.title}</h1>
+        <p className='m-0 flex flex-wrap gap-x-4 gap-y-1 text-[15px]'>
+          {date ? <span>{date}</span> : null}
+          <span>{availabilityLabel(availableUnits, totalUnits)}</span>
+          <span>Shared with {list.member_count}</span>
+        </p>
+        {list.description ? <p className='m-0 max-w-2xl text-[15px] leading-relaxed text-foreground/80'>{list.description}</p> : null}
+      </header>
+
+      {list.linked_url ? <LinkedAppCard url={list.linked_url} /> : null}
+
+      <div className='flex flex-wrap items-start gap-7'>
+        <div className='flex min-w-0 flex-[999_1_32rem] flex-col gap-4'>
+          <div role='group' aria-label='Show items' className='flex flex-wrap gap-1.5'>
+            {(
+              [
+                ['all', `All · ${counts.all}`],
+                ['available', `Available · ${counts.available}`],
+                ['claimed', `Claimed · ${counts.claimed}`],
+              ] as const
+            ).map(([value, label]) => (
+              <button
+                key={value}
+                type='button'
+                aria-pressed={filter === value}
+                onClick={() => setFilter(value)}
+                className={cn(
+                  'min-h-11 rounded-full border px-4 text-sm font-semibold transition-colors',
+                  filter === value
+                    ? 'border-inverse bg-inverse text-inverse-foreground'
+                    : 'border-input bg-card text-foreground hover:bg-accent',
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          {error ? (
+            <div role='alert' className='flex items-center justify-between gap-3 rounded-xl border border-destructive/40 px-4 py-3 text-sm text-destructive'>
+              {error}
+              <Button variant='ghost' size='icon-sm' aria-label='Dismiss' onClick={clearError}>
+                <X />
+              </Button>
+            </div>
+          ) : null}
+
+          <ul className='m-0 flex list-none flex-col gap-3 p-0'>
+            {visible.map((item) => (
+              <GuestItemCard
+                key={item.id}
+                item={item}
+                busy={busy.has(item.id)}
+                onClaim={() => void claim(item.id)}
+                onRelease={() => void release(item.id)}
+              />
+            ))}
+            {visible.length === 0 ? (
+              <li className='rounded-2xl border border-dashed border-input px-5 py-8 text-center text-[15px]'>
+                {filter === 'available' ? 'Everything has been claimed.' : filter === 'claimed' ? 'Nothing claimed yet.' : 'No items yet.'}
+              </li>
+            ) : null}
+          </ul>
+        </div>
+
+        <aside aria-label='Your gifts' className='flex flex-[1_1_17rem] flex-col gap-4'>
+          <section className='flex flex-col gap-3 rounded-2xl border bg-card p-5'>
+            <h2 className='text-lg font-semibold'>You're getting</h2>
+            {mine.length > 0 ? (
+              <ul className='m-0 flex list-none flex-col gap-2.5 p-0'>
+                {mine.map((m) => (
+                  <li key={m.id} className='flex justify-between gap-3 text-[15px] text-foreground'>
+                    <span>
+                      {m.name}
+                      {m.my_claim_quantity > 1 ? <span className='text-muted-foreground'> × {m.my_claim_quantity}</span> : null}
+                    </span>
+                    <span className='whitespace-nowrap text-muted-foreground'>{formatPrice(m.price_estimate_cents, m.currency)}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className='m-0 text-[15px]'>Nothing yet. Pick something on the list and it shows up here.</p>
+            )}
+          </section>
+          <section className='flex items-start gap-3 rounded-2xl bg-info px-5 py-4 text-info-foreground'>
+            <ShieldCheck className='mt-0.5 size-5 shrink-0' aria-hidden='true' />
+            <p className='m-0 text-sm leading-relaxed text-info-foreground'>
+              {owner} can't see claims or family-only conversations, so the surprise is safe. Everyone else on this list can.
+            </p>
+          </section>
+        </aside>
+      </div>
+
+      {toast ? (
+        <div
+          role='status'
+          className='fixed bottom-safe left-1/2 z-40 flex w-max max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-3 rounded-2xl bg-inverse py-2.5 pr-2.5 pl-4 text-inverse-foreground shadow-xl'
+        >
+          <Gift className='size-5 shrink-0 text-claimed-border' aria-hidden='true' />
+          <span className='text-[15px]'>
+            You're getting “{toast.name}”.<span className='max-sm:hidden'> It's marked taken for everyone else.</span>
+          </span>
+          <button
+            type='button'
+            onClick={() => void undo()}
+            className='inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-inverse-foreground px-3.5 text-sm font-semibold text-inverse'
+          >
+            <Undo2 className='size-4' aria-hidden='true' />
+            Undo
+          </button>
+          <button type='button' aria-label='Dismiss' onClick={dismiss} className='flex size-11 items-center justify-center rounded-xl'>
+            <X className='size-4' aria-hidden='true' />
+          </button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+interface GuestItemCardProps {
+  item: GuestItem;
+  busy: boolean;
+  onClaim: () => void;
+  onRelease: () => void;
+}
+
+function GuestItemCard({ item, busy, onClaim, onRelease }: GuestItemCardProps) {
+  const status = claimStatus(item);
+  const href = safeHref(item.url);
+  const domain = linkDomain(item.url);
+  const price = formatPrice(item.price_estimate_cents, item.currency);
+  const others = item.claims.filter((c) => !c.mine);
+  const multi = item.quantity > 1;
+  const claimed = claimedUnits(item);
+
+  return (
+    <li
+      className={cn(
+        'flex flex-wrap items-start gap-x-5 gap-y-4 rounded-2xl border p-4 sm:px-5.5 sm:py-5',
+        status === 'mine' ? 'border-claimed-border bg-card' : status === 'taken' ? 'bg-muted/60' : 'bg-card',
+      )}
+    >
+      <div className='flex min-w-0 flex-[999_1_22rem] flex-col gap-2'>
+        <div className='flex flex-wrap items-baseline gap-x-3 gap-y-1'>
+          <h2 className='text-lg font-semibold'>{item.name}</h2>
+          {price ? <span className='text-[15px] text-muted-foreground'>{price}</span> : null}
+        </div>
+        {item.notes ? <p className='m-0 text-[15px] leading-relaxed text-foreground/80'>{item.notes}</p> : null}
+
+        {multi ? (
+          <div className='flex flex-col gap-1.5 pt-1'>
+            <div
+              role='progressbar'
+              aria-label={`${claimed} of ${item.quantity} claimed`}
+              aria-valuemin={0}
+              aria-valuemax={item.quantity}
+              aria-valuenow={claimed}
+              className='h-2 w-full max-w-sm overflow-hidden rounded-full bg-secondary'
+            >
+              <div className='h-full rounded-full bg-primary transition-[width]' style={{ width: `${(claimed / item.quantity) * 100}%` }} />
+            </div>
+            <span className='text-[13px] text-muted-foreground'>
+              {item.available} of {item.quantity} still needed
+              {others.length > 0 ? ` · ${others.map((c) => `${c.user.name} has ${c.quantity}`).join(', ')}` : ''}
+            </span>
+          </div>
+        ) : null}
+
+        <div className='flex flex-wrap items-center gap-x-4'>
+          {href ? (
+            <a href={href} target='_blank' rel='noopener noreferrer nofollow' className='inline-flex min-h-11 items-center gap-1.5 text-sm font-medium'>
+              <ExternalLink className='size-4' aria-hidden='true' />
+              {domain}
+            </a>
+          ) : null}
+          <a
+            href={`/lists/${encodeURIComponent(item.list_id)}/items/${encodeURIComponent(item.id)}`}
+            className='inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-foreground/80 no-underline'
+          >
+            <MessageCircle className='size-4' aria-hidden='true' />
+            {messageLabel(item.message_count)}
+          </a>
+        </div>
+      </div>
+
+      <div className='flex w-full flex-col items-stretch gap-2 sm:w-auto sm:min-w-44 sm:items-end'>
+        {status === 'mine' ? (
+          <>
+            <span className='inline-flex items-center justify-center gap-1.5 self-start rounded-full bg-claimed px-3 py-2 text-sm font-semibold text-claimed-foreground sm:self-end'>
+              <Check className='size-4' aria-hidden='true' />
+              {item.my_claim_quantity > 1 ? `You're getting ${item.my_claim_quantity}` : "You're getting this"}
+            </span>
+            <Button variant='outline' className='h-11 text-sm font-semibold' disabled={busy} onClick={onRelease}>
+              <Undo2 aria-hidden='true' />
+              Put it back
+            </Button>
+            <span className='text-[13px] text-muted-foreground sm:text-right'>Makes it up for grabs again</span>
+          </>
+        ) : null}
+
+        {status === 'available' ? (
+          <>
+            <Button className='h-12 text-[15px] font-semibold sm:h-11' disabled={busy} onClick={onClaim}>
+              <Gift aria-hidden='true' />
+              {multi && claimed > 0 ? "I'll get one" : "I'll get this"}
+            </Button>
+            <span className='text-[13px] text-muted-foreground sm:text-right'>Marks it claimed for everyone</span>
+          </>
+        ) : null}
+
+        {status === 'taken' || (status === 'available' && others.length > 0 && !multi) ? (
+          <ClaimedBy item={item} />
+        ) : null}
+      </div>
+    </li>
+  );
+}
+
+function ClaimedBy({ item }: { item: GuestItem }) {
+  const others = item.claims.filter((c) => !c.mine);
+  const first = others[0];
+  if (!first) return null;
+  const names = others.length === 1 ? first.user.name : `${first.user.name} + ${plural(others.length - 1, 'other')}`;
+  return (
+    <>
+      <span className='inline-flex items-center gap-2 self-start rounded-full bg-secondary py-1.5 pr-3 pl-1.5 text-sm font-medium text-secondary-foreground sm:self-end'>
+        <Avatar name={first.user.name} size='sm' className='border-2 border-card' />
+        Claimed by {names}
+      </span>
+      <span className='text-[13px] text-muted-foreground sm:text-right'>{formatTimestamp(first.created_at)}</span>
+    </>
+  );
+}
