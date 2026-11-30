@@ -77,6 +77,9 @@ final class RouteThrottleCensusTest extends TestCase
         'oauth.redirect' => 'sign-in',
         'oauth.callback' => 'sign-in',
         'logout' => 'sign-out',
+        'push.subscriptions.create' => 'push-subscriptions',
+        'push.subscriptions.delete' => 'push-subscriptions',
+        'notifications.preferences.update' => 'notification-preferences',
     ];
 
     /**

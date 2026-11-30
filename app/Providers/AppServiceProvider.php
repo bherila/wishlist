@@ -4,6 +4,8 @@ namespace App\Providers;
 
 use App\Listeners\UpdateLastLoginDate;
 use App\Mail\MailTransports;
+use App\Push\MinishlinkTransport;
+use App\Push\WebPushTransport;
 use App\Support\RateLimits;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Contracts\Http\Kernel;
@@ -19,7 +21,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        $this->app->bind(WebPushTransport::class, MinishlinkTransport::class);
     }
 
     /**

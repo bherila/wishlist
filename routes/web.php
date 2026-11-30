@@ -1,6 +1,8 @@
 <?php
 
 use App\Http\Controllers\Auth\OAuthLoginController;
+use App\Http\Controllers\NotificationPreferenceController;
+use App\Http\Controllers\PushSubscriptionController;
 use App\Http\Middleware\RequireConfiguredSignIn;
 use Illuminate\Support\Facades\Route;
 
@@ -27,3 +29,21 @@ Route::middleware(RequireConfiguredSignIn::class)->group(function (): void {
 Route::post('/logout', [OAuthLoginController::class, 'logout'])
     ->middleware('throttle:sign-out')
     ->name('logout');
+
+// Web Push + notification preferences (stream: PWA). Session auth + CSRF. Each route is named
+// after its API operation (`push.subscriptions.create`, ...) so the API stream can move the
+// group under the operation registry by swapping the registration, not the controllers.
+Route::middleware('auth')->group(function (): void {
+    Route::view('/settings/notifications', 'settings.notifications')->name('settings.notifications');
+    Route::post('/push/subscriptions', [PushSubscriptionController::class, 'store'])
+        ->middleware('throttle:push-subscriptions')
+        ->name('push.subscriptions.create');
+    Route::delete('/push/subscriptions', [PushSubscriptionController::class, 'destroy'])
+        ->middleware('throttle:push-subscriptions')
+        ->name('push.subscriptions.delete');
+    Route::get('/notifications/preferences', [NotificationPreferenceController::class, 'show'])
+        ->name('notifications.preferences.get');
+    Route::put('/notifications/preferences', [NotificationPreferenceController::class, 'update'])
+        ->middleware('throttle:notification-preferences')
+        ->name('notifications.preferences.update');
+});
