@@ -79,9 +79,13 @@ People answer a thread email by replying to it. The pieces live in
    address in the token.
 2. **A source** (`Contracts\InboundMailSource`) delivers raw messages. The IMAP driver
    (`Sources\ImapSource`, pure PHP `webklex/php-imap`) reads unseen mail from
-   `MAIL_INBOUND_IMAP_FOLDER` without marking it, and after the pipeline has recorded a
-   message moves it to `MAIL_INBOUND_IMAP_PROCESSED_FOLDER`. Mail to the reply domain
-   must reach that mailbox (a catch-all or an alias on the hosting account).
+   `MAIL_INBOUND_IMAP_MAILBOX` (`MAIL_INBOUND_IMAP_FOLDER` is accepted too) without
+   marking it, and after the pipeline has recorded a message moves it to
+   `MAIL_INBOUND_IMAP_PROCESSED_FOLDER`. `r-*` mail to the reply domain must reach that
+   mailbox (a catch-all or an alias on the hosting account); the reply domain may be the
+   root mail domain, with everything else discarded upstream. When `MAIL_FROM_ADDRESS` is
+   a no-reply address, the per-recipient Reply-To is the only way to answer, so thread
+   mail never goes out without one in production.
    `inbound-mail:poll` runs every minute from the scheduler with `withoutOverlapping`.
 3. **The pipeline** (`InboundPipeline`), in order:
    1. dedupe on (source, source id) and on Message-ID, recording the message in

@@ -21,7 +21,9 @@ return [
         'validate_cert' => (bool) env('MAIL_INBOUND_IMAP_VALIDATE_CERT', true),
         'username' => env('MAIL_INBOUND_IMAP_USERNAME'),
         'password' => env('MAIL_INBOUND_IMAP_PASSWORD'),
-        'folder' => env('MAIL_INBOUND_IMAP_FOLDER', 'INBOX'),
+        // The mailbox (IMAP folder) replies arrive in. MAIL_INBOUND_IMAP_FOLDER is accepted
+        // as an older spelling.
+        'folder' => env('MAIL_INBOUND_IMAP_MAILBOX', env('MAIL_INBOUND_IMAP_FOLDER', 'INBOX')),
         'processed_folder' => env('MAIL_INBOUND_IMAP_PROCESSED_FOLDER', 'Processed'),
         'timeout' => (int) env('MAIL_INBOUND_IMAP_TIMEOUT', 30),
     ],
