@@ -23,6 +23,12 @@ final class RateLimits
     /** Sign-outs one account (or, signed out already, one address) may make per minute. */
     public const SIGN_OUT_PER_MINUTE = 20;
 
+    /** Push subscribe/unsubscribe calls one account may make per minute. */
+    public const PUSH_SUBSCRIPTIONS_PER_MINUTE = 20;
+
+    /** Notification preference updates one account may make per minute. */
+    public const NOTIFICATION_PREFERENCES_PER_MINUTE = 30;
+
     public static function register(): void
     {
         // The backstop on every web route (bootstrap/app.php): a write with no limiter of its
@@ -44,6 +50,16 @@ final class RateLimits
             ->by('ip:'.$request->ip()));
 
         RateLimiter::for('sign-out', fn (Request $request): Limit => Limit::perMinute(self::SIGN_OUT_PER_MINUTE)
+            ->by(self::actor($request)));
+
+        self::registerPush();
+    }
+
+    private static function registerPush(): void
+    {
+        RateLimiter::for('push-subscriptions', fn (Request $request): Limit => Limit::perMinute(self::PUSH_SUBSCRIPTIONS_PER_MINUTE)
+            ->by(self::actor($request)));
+        RateLimiter::for('notification-preferences', fn (Request $request): Limit => Limit::perMinute(self::NOTIFICATION_PREFERENCES_PER_MINUTE)
             ->by(self::actor($request)));
     }
 

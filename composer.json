@@ -12,6 +12,7 @@
         "laravel/framework": "^13.44.1",
         "laravel/tinker": "^3.2",
         "league/flysystem-aws-s3-v3": "^3.35.3",
+        "minishlink/web-push": "^11.0",
         "spatie/laravel-csp": "^3.32",
         "symfony/brevo-mailer": "^8.2",
         "symfony/http-client": "^8.2",

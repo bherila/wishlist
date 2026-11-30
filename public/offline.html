@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Offline - Wishlist</title>
+<style>
+  body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box;font-family:Inter,system-ui,sans-serif;background:#F6F5F2;color:#1D1C21;text-align:center}
+  main{max-width:360px}
+  h1{font-size:22px;margin:0 0 8px}
+  p{margin:0 0 20px;line-height:1.5;color:#3E3C45}
+  button{min-height:48px;padding:0 24px;border:0;border-radius:12px;background:#2F45C5;color:#fff;font:600 16px Inter,system-ui,sans-serif}
+  @media (prefers-color-scheme:dark){body{background:#14151F;color:#F2F1EE}p{color:#C9C7D1}}
+</style>
+</head>
+<body>
+<main>
+  <h1>You're offline</h1>
+  <p>Wishlist needs a connection to show your lists, so nobody's claims are ever out of date. Try again when you're back online.</p>
+  <button type="button" onclick="location.reload()">Try again</button>
+</main>
+</body>
+</html>

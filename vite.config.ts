@@ -12,6 +12,8 @@ export default defineConfig({
                 'resources/js/app.jsx',
                 'resources/js/home.tsx',
                 'resources/js/navbar.tsx',
+                'resources/js/pwa.ts',
+                'resources/js/notifications.tsx',
             ],
       refresh: true,
     }),
