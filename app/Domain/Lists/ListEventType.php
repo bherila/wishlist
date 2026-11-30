@@ -1,0 +1,17 @@
+<?php
+
+namespace App\Domain\Lists;
+
+/** The kinds of row in the append-only list_events audit. Never exposed to owners. */
+enum ListEventType: string
+{
+    case Claimed = 'claimed';
+    case ClaimChanged = 'claim_changed';
+    case Released = 'released';
+    case ItemEdited = 'item_edited';
+    case ItemDeleted = 'item_deleted';
+    case MemberInvited = 'member_invited';
+    case InvitationResent = 'invitation_resent';
+    case MemberRemoved = 'member_removed';
+    case MemberJoined = 'member_joined';
+}
