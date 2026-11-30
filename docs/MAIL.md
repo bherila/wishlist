@@ -36,26 +36,125 @@ to send for. `deploy.yml` refuses to deploy without `MAIL_MAILER` and `MAIL_FROM
 Invitations to people with no account are sent by the identity provider, not by this
 application (docs/IDENTITY.md); the application's own mail is everything after that.
 
-## Receiving replies (pattern, not shipped)
+## Thread mail
 
-Some applications let people answer a notification by replying to it: a comment on a list,
-a message to the person who invited them. The template ships no inbound code; when an
-application needs it, build it on this pattern:
+`App\Mail\ThreadMessageMail` sends one new conversation message to one follower, and
+`App\Mail\InvitationMail` the invitation for someone who already has an account. Both
+take plain data (`App\Mail\Data\*`), never models, and both queue.
 
-1. **A reply address per conversation.** Send with `Reply-To: reply+<token>@inbound.example.test`,
-   where the token is random (at least 128 bits), stored hashed, and maps to exactly one
-   conversation and one intended sender. It expires, and can be revoked. Never put a record id
-   or an address in the token.
-2. **The provider posts inbound mail to a webhook.** Verify the provider's signature (or a
-   secret in the URL compared in constant time) before reading anything, bound the body size,
-   and answer quickly; process the message from the queue. The route gets its own limiter,
-   and the census allowlist only if its sender retries on 429.
-3. **Check the sender.** The `From` address must be the token's intended sender, compared
-   after normalising (trim, lower-case), and the provider's SPF/DKIM verdict must pass. A
-   forwarded reply from anyone else is dropped, not attributed.
-4. **Strip the quoted text.** Keep only the new part of the reply: cut at the first quote
-   header ("On ... wrote:"), at lines starting with `>`, and at a signature delimiter
-   (`-- `), and prefer the `text/plain` part. Store what is kept as plain text, never as HTML.
-5. **Treat it as untrusted input.** The same validation, bounds and authorization as the
-   equivalent web form; the token proves which conversation, not that the person may still
-   write to it.
+- **Who gets it** is `App\Mail\Recipients\RecipientPolicy`, computed at send time:
+  followers who may see the message's audience, minus the author, muted followers,
+  removed members and anyone who turned the email off. **An owner never receives a
+  `guests` message.** The domain supplies the followers through `FollowerDirectory`;
+  the policy applies the rules, so the directory does not have to.
+- **The mailable is the second lock.** `ThreadMessageMail` throws if a `guests` message
+  is addressed to an owner-side recipient, and never renders claim details or
+  `guests` history to one.
+- **Threading.** Each message has `Message-ID: <m.<message id>@<domain>>`, and
+  `In-Reply-To`/`References` name a stable root per (item, audience), so the two lanes
+  of one item stay separate conversations in every client.
+- **Marked automatic.** `Auto-Submitted: auto-generated` and
+  `X-Auto-Response-Suppress: All`, so out-of-office replies are not sent back.
+- **One-click unsubscribe.** `List-Unsubscribe: <url>` and
+  `List-Unsubscribe-Post: List-Unsubscribe=One-Click` (RFC 8058). The URL is per
+  recipient, mutes that item, and must accept a `POST` without a session or CSRF token
+  (a signed URL), behind its own limiter.
+- **Reply-To** is the recipient's own reply address, issued per email:
+  `app(ReplyAddress::class)->issue(new ReplySubject('item', $item->id), $user->id, $audience)->address`.
+
+Send it with `Mail::queue(new ThreadMessageMail($data, $recipient))`: the mailable sets
+its own To, so do not also call `Mail::to()`.
+
+## Receiving replies
+
+People answer a thread email by replying to it. The pieces live in
+`App\Support\InboundMail`, and none of them depends on the domain's models.
+
+1. **The reply address** is `r-<token>@<MAIL_REPLY_DOMAIN>`. The token is 26 random
+   lowercase base32 characters (130 bits); only its sha256 is stored, in `reply_tokens`,
+   with the lane it names: subject type and id, recipient user, audience. A token
+   expires (`MAIL_REPLY_TOKEN_TTL_DAYS`, 180 by default) and is revoked alone, per
+   recipient (`revokeForRecipient()`: call it when a member is removed) or per subject
+   (`revokeForSubject()`: when an item is deleted). Never put a record id or an
+   address in the token.
+2. **A source** (`Contracts\InboundMailSource`) delivers raw messages. The IMAP driver
+   (`Sources\ImapSource`, pure PHP `webklex/php-imap`) reads unseen mail from
+   `MAIL_INBOUND_IMAP_FOLDER` without marking it, and after the pipeline has recorded a
+   message moves it to `MAIL_INBOUND_IMAP_PROCESSED_FOLDER`. Mail to the reply domain
+   must reach that mailbox (a catch-all or an alias on the hosting account).
+   `inbound-mail:poll` runs every minute from the scheduler with `withoutOverlapping`.
+3. **The pipeline** (`InboundPipeline`), in order:
+   1. dedupe on (source, source id) and on Message-ID, recording the message in
+      `inbound_emails` with the raw message;
+   2. drop auto-replies and bounces (`AutoReplyDetector`: `Auto-Submitted` other than
+      `no`, `X-Autoreply`/`X-Autorespond`, `Precedence: auto_reply|junk`, a null
+      `Return-Path`, `multipart/report`, mailer-daemon senders);
+   3. resolve the token from To, Cc and the delivery headers;
+   4. check the sender (`SenderCheck`): `From` must be the token's recipient after
+      normalising, and, when `MAIL_INBOUND_TRUSTED_AUTHSERV_ID` is set, the mailbox
+      host's own `Authentication-Results` must say `dmarc=pass`. Otherwise the message is
+      **held**, and `Contracts\HeldReplyNotifier` tells the bound address (never the
+      `From` address); the recipient's confirmation calls `releaseHeld()`;
+   5. extract the reply (`ReplyTextExtractor`): text/plain first, then HTML converted to
+      text, cut at the quoted history and signature the common clients write (Gmail and
+      Apple "On … wrote:", Outlook's From/Sent block and `divRplyFwdMsg`, `>` quoting,
+      `-- `, "Sent from my …"), capped at 5,000 characters;
+   6. hand it to `Contracts\ReplyHandler` as an `AcceptedReply`, in the audience of the
+      email it answers, or `everyone` when the author is owner-side.
+4. **Treat it as untrusted input.** The handler must be the same domain action the web
+   composer uses, with the same validation, bounds and authorization: the token proves
+   which conversation, not that the person may still write to it. A handler that throws
+   records the message as failed; it is never posted twice.
+5. **Retention.** `inbound-mail:prune` (daily) drops raw messages after
+   `MAIL_INBOUND_RAW_RETENTION_DAYS` (30; a held message expires with its raw copy),
+   dedupe rows after `MAIL_INBOUND_ROW_RETENTION_DAYS` (180), and dead tokens after that.
+
+### Binding the domain
+
+`App\Providers\InboundMailServiceProvider` binds safe defaults with `bindIf`; the domain
+binds its own in its provider's `register()`:
+
+| Interface | Default | The domain binds |
+|---|---|---|
+| `Support\InboundMail\Contracts\ReplyHandler` | `LoggingReplyHandler` (logs, posts nothing) | an adapter that calls `PostMessage` |
+| `Support\InboundMail\Contracts\ReplyParticipants` | `UserReplyParticipants` (`users.email`; nobody owner-side) | `ListViewer`-backed: owner-side means an owner of the item's list |
+| `Support\InboundMail\Contracts\HeldReplyNotifier` | `LoggingHeldReplyNotifier` | a mail with a signed confirm link to the bound address, rate limited per recipient |
+| `Mail\Recipients\FollowerDirectory` | `NoFollowers` | `item_followers` + `list_members` + `notification_preferences` |
+
+A `PostMessage` adapter is a few lines:
+
+```php
+final class PostEmailedReply implements ReplyHandler
+{
+    public function __construct(private readonly PostMessage $postMessage) {}
+
+    public function handle(AcceptedReply $reply): void
+    {
+        $item = Item::query()->findOrFail($reply->subject->id);   // throws → recorded as failed
+        $author = User::query()->findOrFail($reply->authorUserId);
+
+        ($this->postMessage)($author, $item, $reply->body,
+            audience: MessageAudience::from($reply->audience->value),
+            source: MessageSource::Email,
+            emailMessageId: $reply->messageId,                       // item_messages.email_message_id
+        );
+    }
+}
+```
+
+`PostMessage` re-runs `ListViewer` (a removed member gets a 404-equivalent refusal) and
+forces `everyone` for an owner, exactly as it does for the web.
+
+### Other inbound sources
+
+`Sources\BrevoInboundSource` and `Sources\SesInboundSource` are stubs that implement the
+interface and throw. Both providers push rather than wait to be polled, so a real driver
+is a webhook route plus the same pipeline:
+
+1. Verify the provider's signature (or a secret in the URL compared in constant time)
+   before reading anything, bound the body size, and answer quickly.
+2. Build an `InboundMessage` from the raw MIME (Brevo's raw message, or for SES the S3
+   object the receipt rule wrote), with the provider's message id as the source id.
+3. Queue `InboundPipeline::process()`. Dedupe makes the provider's retries harmless.
+4. Give the route its own limiter, and add it to the throttle census allowlist only if
+   the sender retries on 429.
