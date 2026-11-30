@@ -33,6 +33,13 @@ class ExampleTest extends TestCase
      */
     public function test_database_is_sqlite_in_memory(): void
     {
+        if ($this->getDatabaseDriver() === 'mariadb') {
+            // CI's MariaDB lane: SafeTestCase only lets it through for a disposable `*_test` database.
+            $this->assertStringEndsWith('_test', $this->getDatabaseName());
+
+            return;
+        }
+
         $this->assertEquals('sqlite', $this->getDatabaseDriver());
         $this->assertEquals(':memory:', $this->getDatabaseName());
     }

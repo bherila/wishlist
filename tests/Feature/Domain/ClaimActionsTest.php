@@ -65,13 +65,14 @@ final class ClaimActionsTest extends DomainTestCase
         $item = Item::factory()->create(['list_id' => $this->list->id, 'quantity' => 1]);
         $queries = [];
         DB::listen(function ($query) use (&$queries): void {
-            $queries[] = $query->sql;
+            // Identifier quoting differs by driver ("items" on SQLite, `items` on MariaDB).
+            $queries[] = str_replace(['"', '`'], '', $query->sql);
         });
 
         app(ClaimItem::class)->handle($this->guest, $item);
 
-        $lock = $this->firstIndex($queries, fn (string $sql) => str_starts_with($sql, 'select * from "items"') && str_contains($sql, '"id" = ?'));
-        $sum = $this->firstIndex($queries, fn (string $sql) => str_contains($sql, 'sum("quantity")'));
+        $lock = $this->firstIndex($queries, fn (string $sql) => str_starts_with($sql, 'select * from items') && str_contains($sql, 'id = ?'));
+        $sum = $this->firstIndex($queries, fn (string $sql) => str_contains($sql, 'sum(quantity)'));
         $this->assertNotNull($lock);
         $this->assertNotNull($sum);
         $this->assertLessThan($sum, $lock, 'The total must be read after the item row is locked.');
