@@ -46,6 +46,7 @@ jobs:
               - '.oxlintrc.json'
               - 'resources/**'
               - 'tests-ts/**'
+              - 'e2e/**'
               - '.github/workflows/**'
             backend:
               - '**/*.php'
@@ -59,6 +60,7 @@ jobs:
               - 'database/**'
               - 'routes/**'
               - 'tests/**'
+              - 'e2e/**'
               # tests/Unit/Deployment/CloudVendorProvenanceTest.php guards these.
               - 'scripts/cloud/**'
               - 'scripts/*.sh'
@@ -274,9 +276,93 @@ jobs:
         timeout-minutes: 8
         run: ./vendor/bin/phpunit --configuration phpunit.mariadb.xml --exclude-group mariadb
 
+  # End-to-end smoke: the real app (`php artisan serve`, a fresh seeded SQLite file) driven by
+  # Chromium only. The test-only sign-in route exists because playwright.config.ts sets both
+  # APP_ENV=testing and E2E_LOGIN_ENABLED=true for the server it starts; nothing here sets
+  # either for any other job.
+  e2e:
+    name: E2E (Playwright)
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true' || needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - name: Verify candidate identity
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: dom, curl, libxml, mbstring, zip, pdo, sqlite, pdo_sqlite, bcmath, intl, gd, exif, iconv
+          coverage: none
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: pnpm
+
+      # Its own key, per the note on the backend job's cache: concurrent jobs sharing a key
+      # race to create it.
+      - name: Cache Composer dependencies
+        uses: actions/cache@v6
+        with:
+          path: vendor
+          key: composer-e2e-${{ runner.os }}-${{ runner.arch }}-php8.5-${{ hashFiles('composer.lock') }}
+          restore-keys: composer-e2e-${{ runner.os }}-${{ runner.arch }}-php8.5-
+
+      - name: Install dependencies
+        timeout-minutes: 4
+        run: |
+          composer install --no-interaction --prefer-dist
+          pnpm install --frozen-lockfile
+
+      - name: Prepare environment
+        run: cp .env.example .env && php artisan key:generate --no-interaction --force
+
+      - name: Build frontend assets
+        run: pnpm run build
+
+      # The browser binary is cached by Playwright version (the lockfile pins it). The install
+      # still runs on a hit: it is a no-op for the browser and adds the system packages the
+      # fresh runner lacks.
+      - name: Cache Playwright browsers
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
+
+      - name: Install Chromium
+        timeout-minutes: 5
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Run end-to-end tests
+        timeout-minutes: 8
+        run: pnpm exec playwright test
+
+      - name: Upload Playwright trace
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-trace
+          path: test-results/
+          retention-days: 7
+          if-no-files-found: ignore
+
   result:
     name: CI result
-    needs: [changes, frontend, backend, backend-mariadb]
+    needs: [changes, frontend, backend, backend-mariadb, e2e]
     if: always()
     runs-on: ubuntu-24.04-arm
     steps:
@@ -292,6 +378,9 @@ jobs:
             exit 1
           fi
           if [[ "${{ needs.backend-mariadb.result }}" == "failure" || "${{ needs.backend-mariadb.result }}" == "cancelled" ]]; then
+            exit 1
+          fi
+          if [[ "${{ needs.e2e.result }}" == "failure" || "${{ needs.e2e.result }}" == "cancelled" ]]; then
             exit 1
           fi
           echo "Required checks passed or no code paths changed."

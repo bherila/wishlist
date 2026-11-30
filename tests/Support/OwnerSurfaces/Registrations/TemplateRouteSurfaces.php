@@ -2,6 +2,7 @@
 
 namespace Tests\Support\OwnerSurfaces\Registrations;
 
+use Illuminate\Support\Facades\Route;
 use Tests\Support\OwnerSurfaces\CensusFixture as F;
 use Tests\Support\OwnerSurfaces\OwnerSurface;
 use Tests\Support\OwnerSurfaces\SurfaceRegistrations;
@@ -13,6 +14,9 @@ final class TemplateRouteSurfaces implements SurfaceRegistrations
     public function surfaces(): array
     {
         return [
+            // Registered only with APP_ENV=testing and E2E_LOGIN_ENABLED=true (routes/e2e.php), so
+            // it is classified when present and absent from the census otherwise.
+            ...(Route::has('e2e.login') ? ['route:e2e.login' => OwnerSurface::exempt('Test-only sign-in for the Playwright suite; never registered outside APP_ENV=testing with E2E_LOGIN_ENABLED=true; renders no list data.')] : []),
             'route:home' => OwnerSurface::probe(fn (F $f, TestCase $t) => $t->actingAs($f->owner)->get('/')),
             'route:lists.show' => OwnerSurface::probe(fn (F $f, TestCase $t) => $t->actingAs($f->owner)->get('/lists/'.$f->list->id)),
             'route:lists.items.show' => OwnerSurface::probe(fn (F $f, TestCase $t) => $t->actingAs($f->owner)->get('/lists/'.$f->list->id.'/items/'.$f->claimedItem->id)),

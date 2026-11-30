@@ -51,4 +51,7 @@ _ide_helper.php
 Homestead.json
 Homestead.yaml
 Thumbs.db
-training_data
+training_data/test-results
+/playwright-report
+/test-results
+/playwright-report

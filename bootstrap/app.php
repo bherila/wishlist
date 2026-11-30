@@ -1,5 +1,6 @@
 <?php
 
+use App\Api\V1\Http\AuthenticateApiCaller;
 use App\Support\SignIn;
 use BWH\Auth\Http\Middleware\ExpectOAuthResource;
 use BWH\Auth\Http\Middleware\RequireActiveProviderSession;
@@ -10,6 +11,7 @@ use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
+use Illuminate\Routing\Middleware\ThrottleRequests;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -32,6 +34,10 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->redirectGuestsTo(fn (Request $request): string => SignIn::available()
             ? route('login', ['redirect' => $request->fullUrl()])
             : url('/'));
+
+        // The router runs priority-listed middleware first, so a throttle would run before
+        // AuthenticateApiCaller and key every /api/v1 caller by address. Identify the caller first.
+        $middleware->prependToPriorityList(before: ThrottleRequests::class, prepend: AuthenticateApiCaller::class);
 
         // End a session whose provider identity was disabled, deleted, reset or ungranted.
         // A no-op until BHERILA_AUTH_PROVIDER_IDENTITY_ENABLED (or a recorded cutover);
