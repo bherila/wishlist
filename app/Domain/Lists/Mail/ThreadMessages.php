@@ -79,7 +79,7 @@ final class ThreadMessages
         return ThreadMailRecipient::fromFollower(
             $follower,
             $replyTo,
-            URL::signedRoute('mail.unsubscribe.show', ['item' => $item->id, 'user' => $follower->userId]),
+            url(URL::signedRoute('mail.unsubscribe.show', ['item' => $item->id, 'user' => $follower->userId], absolute: false)),
         );
     }
 

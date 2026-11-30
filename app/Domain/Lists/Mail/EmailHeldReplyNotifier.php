@@ -52,7 +52,7 @@ final class EmailHeldReplyNotifier implements HeldReplyNotifier
             itemName: $item->name,
             listTitle: $item->list->title,
             fromAddress: (string) ($held->from_address ?? 'an unknown address'),
-            confirmUrl: URL::temporarySignedRoute('mail.held-replies.show', $expiresAt, ['inboundEmail' => $held->id]),
+            confirmUrl: url(URL::temporarySignedRoute('mail.held-replies.show', $expiresAt, ['inboundEmail' => $held->id], absolute: false)),
             expiresLabel: $expiresAt->format('F j'),
         )));
     }

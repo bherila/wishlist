@@ -144,7 +144,7 @@ final class WiringSurfaces implements SurfaceRegistrations
 
     private static function unsubscribeUrl(F $f): string
     {
-        return URL::signedRoute('mail.unsubscribe.show', ['item' => $f->claimedItem->id, 'user' => $f->owner->id]);
+        return URL::signedRoute('mail.unsubscribe.show', ['item' => $f->claimedItem->id, 'user' => $f->owner->id], absolute: false);
     }
 
     /** A reply the owner "sent" from another address, held for them to confirm. */
@@ -156,6 +156,6 @@ final class WiringSurfaces implements SurfaceRegistrations
             ."Message-ID: <census-held@forged.example.test>\r\nSubject: Re: teapot\r\nContent-Type: text/plain\r\n\r\n".self::CANARY_HELD."\r\n";
         app(InboundPipeline::class)->process(new InboundMessage('census', 'held', $raw));
 
-        return URL::temporarySignedRoute('mail.held-replies.show', now()->addDay(), ['inboundEmail' => InboundEmail::query()->where('source', 'census')->value('id')]);
+        return URL::temporarySignedRoute('mail.held-replies.show', now()->addDay(), ['inboundEmail' => InboundEmail::query()->where('source', 'census')->value('id')], absolute: false);
     }
 }

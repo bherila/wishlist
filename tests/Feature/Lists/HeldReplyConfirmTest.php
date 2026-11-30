@@ -67,6 +67,20 @@ final class HeldReplyConfirmTest extends WiringTestCase
         $this->assertDatabaseCount('item_messages', 0);
     }
 
+    public function test_the_emailed_link_survives_a_proxy_that_changes_scheme_and_host(): void
+    {
+        Mail::fake();
+        URL::forceRootUrl('https://lists.example.test');
+        $this->processForged();
+        $url = $this->confirmUrlFromMail();
+        URL::forceRootUrl(null);
+        $this->assertSame('lists.example.test', parse_url($url, PHP_URL_HOST));
+
+        // The app behind a proxy sees plain http on an internal host.
+        $internal = 'http://app.internal.example.test'.parse_url($url, PHP_URL_PATH).'?'.parse_url($url, PHP_URL_QUERY);
+        $this->get($internal)->assertOk()->assertSee(self::BODY);
+    }
+
     public function test_a_removed_member_cannot_release_their_held_reply(): void
     {
         Mail::fake();

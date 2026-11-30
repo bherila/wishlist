@@ -79,8 +79,9 @@ foreach (Route::getRoutes()->getRoutes() as $route) {
 
 // Reply-by-email (docs/MAIL.md). A reply sent with someone's reply address from another address
 // is held; the bound recipient gets a signed, expiring link here. GET shows it, POST posts it.
-// No session needed: the link went to the bound address only.
-Route::middleware(['signed', 'throttle:held-replies'])->group(function (): void {
+// No session needed: the link went to the bound address only. Signatures are relative (path and
+// query), so a proxy that rewrites the scheme or host cannot invalidate an emailed link.
+Route::middleware(['signed:relative', 'throttle:held-replies'])->group(function (): void {
     Route::get('/mail/held-replies/{inboundEmail}', [HeldReplyController::class, 'show'])
         ->whereNumber('inboundEmail')
         ->name('mail.held-replies.show');
@@ -91,7 +92,7 @@ Route::middleware(['signed', 'throttle:held-replies'])->group(function (): void 
 
 // One-click "stop emails for this item" (RFC 8058 List-Unsubscribe in thread mail). Signed per
 // recipient and item, no session; the POST is CSRF-exempt because mail clients send it bare.
-Route::middleware(['signed', 'throttle:mail-unsubscribe'])->group(function (): void {
+Route::middleware(['signed:relative', 'throttle:mail-unsubscribe'])->group(function (): void {
     Route::get('/mail/unsubscribe/{item}/{user}', [MailUnsubscribeController::class, 'show'])
         ->where(['item' => '[0-9A-Za-z]{26}', 'user' => '[0-9]+'])
         ->name('mail.unsubscribe.show');
