@@ -16,7 +16,7 @@ final class ThreadMessageData
     /**
      * @param  string  $messageId  the message's own id (ulid); becomes the Message-ID
      * @param  string|null  $itemDetail  e.g. "about $420"
-     * @param  string|null  $claimSummary  e.g. "Claimed by Morgan"; never rendered to an owner-side recipient
+     * @param  string|null  $guestOnlyDetail  e.g. who is getting it; never given to an owner-side recipient
      * @param  list<EarlierMessage>  $earlier  newest first; filtered per recipient
      */
     public function __construct(
@@ -32,7 +32,31 @@ final class ThreadMessageData
         public readonly string $conversationUrl,
         public readonly string $settingsUrl,
         public readonly ?string $itemDetail = null,
-        public readonly ?string $claimSummary = null,
+        public readonly ?string $guestOnlyDetail = null,
         public readonly array $earlier = [],
     ) {}
+
+    /**
+     * The same message with everything an owner must not see removed: the guest-only
+     * detail and every `guests`-lane message in the history.
+     */
+    public function forOwnerSide(): self
+    {
+        return new self(
+            subject: $this->subject,
+            audience: $this->audience,
+            messageId: $this->messageId,
+            listTitle: $this->listTitle,
+            ownerName: $this->ownerName,
+            itemName: $this->itemName,
+            authorName: $this->authorName,
+            body: $this->body,
+            postedAt: $this->postedAt,
+            conversationUrl: $this->conversationUrl,
+            settingsUrl: $this->settingsUrl,
+            itemDetail: $this->itemDetail,
+            guestOnlyDetail: null,
+            earlier: array_values(array_filter($this->earlier, fn (EarlierMessage $m): bool => $m->audience === Audience::Everyone)),
+        );
+    }
 }

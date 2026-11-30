@@ -100,6 +100,33 @@ final class ThreadMailTest extends TestCase
         $this->assertStringContainsString('&lt;b&gt;Love&lt;/b&gt;', $html);
         $this->assertStringContainsString('https://app.example.test/lists/01JLIST', $html);
         $this->assertStringContainsString("Avery's birthday list 2027", (string) $email->getTextBody());
+        $this->assertStringContainsString('Claim what you', $html);
+    }
+
+    public function test_a_co_owner_invitation_says_nothing_about_what_guests_do(): void
+    {
+        $email = $this->send(new InvitationMail(new InvitationData(
+            inviterName: 'Avery',
+            inviteeEmail: 'sam@example.test',
+            listTitle: 'Wedding registry',
+            occasionLabel: 'Wedding',
+            listUrl: 'https://app.example.test/lists/01JLIST',
+            inviteeIsOwner: true,
+        )));
+
+        foreach ([(string) $email->getHtmlBody(), (string) $email->getTextBody()] as $body) {
+            $this->assertStringContainsString("You're an owner of this list", $body);
+            $this->assertStringNotContainsStringIgnoringCase('claim', $body);
+        }
+    }
+
+    public function test_an_owner_side_mailable_holds_no_guest_only_data_even_in_its_view_data(): void
+    {
+        $mail = new ThreadMessageMail($this->data(Audience::Everyone), $this->recipient(ownerSide: true));
+
+        $this->assertNull($mail->data->guestOnlyDetail);
+        $this->assertSame([Audience::Everyone], array_map(fn (EarlierMessage $m): Audience => $m->audience, $mail->data->earlier));
+        $this->assertStringNotContainsString('Riley and I', (string) json_encode($mail->buildViewData()));
     }
 
     private function send(Mailable $mailable): Email
@@ -130,7 +157,7 @@ final class ThreadMailTest extends TestCase
             conversationUrl: 'https://app.example.test/items/01JITEM',
             settingsUrl: 'https://app.example.test/settings/notifications',
             itemDetail: 'about $420',
-            claimSummary: 'Claimed by Morgan',
+            guestOnlyDetail: 'Claimed by Morgan',
             earlier: [
                 new EarlierMessage('Morgan', 'Riley and I are getting this one.', Audience::Guests),
                 new EarlierMessage('Morgan', 'a question for the owner', Audience::Everyone),

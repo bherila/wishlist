@@ -4,7 +4,7 @@ Reply to this email to post in the conversation. {!! $replyHint !!}
 @endif
 {!! $data->listTitle !!}
 {!! $data->itemName !!}
-@php($detail = implode(' · ', array_filter([$data->itemDetail, $claimSummary])))
+@php($detail = implode(' · ', array_filter([$data->itemDetail, $guestOnlyDetail])))
 @if ($detail !== '')
 {!! $detail !!}
 @endif
@@ -21,6 +21,6 @@ Earlier
 
 Open the conversation: {!! $data->conversationUrl !!}
 
-You're following this item on {!! $data->ownerName !!}'s list.
+You get emails about this item on {!! $data->ownerName !!}'s list.
 Stop emails for this item: {!! $recipient->unsubscribeUrl !!}
 Email settings: {!! $data->settingsUrl !!}

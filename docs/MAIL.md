@@ -48,8 +48,12 @@ take plain data (`App\Mail\Data\*`), never models, and both queue.
   `guests` message.** The domain supplies the followers through `FollowerDirectory`;
   the policy applies the rules, so the directory does not have to.
 - **The mailable is the second lock.** `ThreadMessageMail` throws if a `guests` message
-  is addressed to an owner-side recipient, and never renders claim details or
-  `guests` history to one.
+  is addressed to an owner-side recipient. For an owner-side recipient it drops the
+  guest-only detail and the `guests` history when it is constructed, so neither the
+  rendered mail nor its view data holds them. Both mailables are probed by the
+  owner-blind census (`tests/Support/OwnerSurfaces/Registrations/MailSurfaces.php`).
+  `InvitationData::$inviteeIsOwner` selects co-owner copy that says nothing about what
+  guests do.
 - **Threading.** Each message has `Message-ID: <m.<message id>@<domain>>`, and
   `In-Reply-To`/`References` name a stable root per (item, audience), so the two lanes
   of one item stay separate conversations in every client.

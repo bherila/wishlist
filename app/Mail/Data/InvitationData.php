@@ -19,5 +19,7 @@ final class InvitationData
         public readonly ?string $eventDateLabel = null,
         public readonly ?int $itemCount = null,
         public readonly ?string $note = null,
+        // Invited as a co-owner: owner-side, so the copy says nothing about what guests do.
+        public readonly bool $inviteeIsOwner = false,
     ) {}
 }

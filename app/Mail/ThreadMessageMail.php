@@ -32,13 +32,19 @@ class ThreadMessageMail extends Mailable implements ShouldQueue
 {
     use Queueable;
 
+    /** What this recipient may see: for an owner-side recipient, stripped of guest-only detail. */
+    public readonly ThreadMessageData $data;
+
     public function __construct(
-        public readonly ThreadMessageData $data,
+        ThreadMessageData $data,
         public readonly ThreadMailRecipient $recipient,
     ) {
         if ($data->audience === Audience::Guests && $recipient->ownerSide) {
             throw new InvalidArgumentException('A guests-audience message is never mailed to an owner.');
         }
+
+        // Stripped here rather than in the template, so the view data never holds it either.
+        $this->data = $recipient->ownerSide ? $data->forOwnerSide() : $data;
     }
 
     public function envelope(): Envelope
@@ -79,7 +85,7 @@ class ThreadMessageMail extends Mailable implements ShouldQueue
             with: [
                 'data' => $this->data,
                 'recipient' => $this->recipient,
-                'claimSummary' => $this->recipient->ownerSide ? null : $this->data->claimSummary,
+                'guestOnlyDetail' => $this->data->guestOnlyDetail,
                 'earlier' => $this->visibleEarlier(),
                 'initials' => self::initials($this->data->authorName),
                 'replyHint' => $this->replyHint(),
@@ -106,8 +112,7 @@ class ThreadMessageMail extends Mailable implements ShouldQueue
     {
         return array_values(array_filter(
             $this->data->earlier,
-            fn (EarlierMessage $m): bool => $m->audience === $this->data->audience
-                && ! ($this->recipient->ownerSide && $m->audience === Audience::Guests),
+            fn (EarlierMessage $m): bool => $m->audience === $this->data->audience,
         ));
     }
 
@@ -118,8 +123,8 @@ class ThreadMessageMail extends Mailable implements ShouldQueue
         }
 
         return $this->data->audience === Audience::Guests
-            ? 'Everyone following this item sees it. '.$this->data->ownerName.' never does.'
-            : 'Everyone following this item sees it, '.$this->data->ownerName.' included.';
+            ? 'Everyone in this conversation sees it. '.$this->data->ownerName.' never does.'
+            : 'Everyone in this conversation sees it, '.$this->data->ownerName.' included.';
     }
 
     private static function initials(string $name): string

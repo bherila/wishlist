@@ -22,11 +22,15 @@
     <p style="margin: 0 0 20px; font-size: 14px; color: #5E5C66">— {{ $data->inviterName }}</p>
     @endif
     <a href="{{ $data->listUrl }}" style="display: inline-block; margin: 0 0 20px; padding: 14px 22px; border-radius: 10px; background: #2F45C5; color: #FFFFFF; font-weight: 600; font-size: 16px; text-decoration: none">Open the list</a>
+    @if ($data->inviteeIsOwner)
+    <p style="margin: 0 0 12px; font-size: 15px; line-height: 1.55; color: #3E3C45">You're an owner of this list, with {{ $data->inviterName }}: add items and answer questions. What everyone else gets stays a surprise.</p>
+    @else
     <p style="margin: 0 0 12px; font-size: 15px; line-height: 1.55; color: #3E3C45">Claim what you'll get so nobody doubles up, and talk it over with everyone else on the list. {{ $data->inviterName }} won't see any of it.</p>
+    @endif
     <p style="margin: 0; font-size: 15px; line-height: 1.55; color: #3E3C45">You'll sign in with your family account.</p>
 </td></tr>
 <tr><td style="padding: 16px 8px 0; font-size: 13px; line-height: 1.6; color: #5E5C66">
-    You're getting this because {{ $data->inviterName }} invited {{ $data->inviteeEmail }} to a list on {{ $appHost }}. Not expecting it? You can ignore this email, and nothing will happen.
+    This email was sent because {{ $data->inviterName }} invited {{ $data->inviteeEmail }} to a list on {{ $appHost }}. Not expecting it? You can ignore this email, and nothing will happen.
 </td></tr>
 </table>
 </td></tr>

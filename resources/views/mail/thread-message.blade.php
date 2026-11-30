@@ -16,7 +16,7 @@
     @endif
     <p style="margin: 0 0 6px; font-size: 14px; color: #5E5C66">{{ $data->listTitle }}</p>
     <h1 style="margin: 0 0 6px; font-family: 'Bricolage Grotesque', Inter, sans-serif; font-size: 24px; line-height: 1.25; font-weight: 600">{{ $data->itemName }}</h1>
-    @php($detail = implode(' · ', array_filter([$data->itemDetail, $claimSummary])))
+    @php($detail = implode(' · ', array_filter([$data->itemDetail, $guestOnlyDetail])))
     @if ($detail !== '')
     <p style="margin: 0 0 20px; font-size: 14px; color: #5E5C66">{{ $detail }}</p>
     @endif
@@ -42,7 +42,7 @@
     <a href="{{ $data->conversationUrl }}" style="display: inline-block; padding: 14px 22px; border-radius: 10px; background: #2F45C5; color: #FFFFFF; font-weight: 600; font-size: 16px; text-decoration: none">Open the conversation</a>
 </td></tr>
 <tr><td style="padding: 16px 8px 0; font-size: 13px; line-height: 1.6; color: #5E5C66">
-    You're following this item on {{ $data->ownerName }}'s list. <a href="{{ $recipient->unsubscribeUrl }}" style="color: #2F45C5">Stop emails for this item</a> · <a href="{{ $data->settingsUrl }}" style="color: #2F45C5">Email settings</a>
+    You get emails about this item on {{ $data->ownerName }}'s list. <a href="{{ $recipient->unsubscribeUrl }}" style="color: #2F45C5">Stop emails for this item</a> · <a href="{{ $data->settingsUrl }}" style="color: #2F45C5">Email settings</a>
 </td></tr>
 </table>
 </td></tr>
