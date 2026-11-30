@@ -1,12 +1,16 @@
+import { InstallPrompt } from '@/pwa/InstallPrompt';
+
 /**
- * Slot for the PWA stream's `InstallPrompt` (`resources/js/pwa/InstallPrompt.tsx`).
- * Until that lands this renders nothing; swap the body for
- * `<InstallPrompt variant={variant} />` once it is on main.
+ * Where the PWA install button sits: in the account menu and on the dashboard. The
+ * prompt renders nothing once installed or when the browser can't install.
  */
 interface InstallPromptSlotProps {
   variant: 'menu' | 'card';
 }
 
-export function InstallPromptSlot(_props: InstallPromptSlotProps) {
-  return null;
+export function InstallPromptSlot({ variant }: InstallPromptSlotProps) {
+  if (variant === 'menu') {
+    return <InstallPrompt label='Install app' className='m-1 h-11 w-[calc(100%-0.5rem)] justify-start' />;
+  }
+  return <InstallPrompt label='Install Wishlist on this device' className='h-11 self-start' />;
 }
