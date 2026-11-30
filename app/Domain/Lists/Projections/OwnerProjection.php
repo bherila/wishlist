@@ -12,6 +12,7 @@ use App\Models\WishList;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Collection;
+use Illuminate\Validation\ValidationException;
 
 /**
  * The owner-side projection, and the base every other projection extends. Everything here is
@@ -62,18 +63,32 @@ class OwnerProjection implements ListProjection
         ];
     }
 
-    public function messages(Item $item): array
+    public function messages(Item $item, ?string $before = null, int $limit = self::MESSAGE_PAGE): array
     {
-        return $item->messages()
-            ->whereIn('audience', array_map(fn (MessageAudience $a): string => $a->value, $this->viewer->readableAudiences()))
-            ->with('author')
-            ->orderBy('created_at')
-            ->orderBy('id')
-            ->limit(1000)
-            ->get()
-            ->map(fn (ItemMessage $message): array => $this->message($message))
-            ->values()
-            ->all();
+        $limit = max(1, min($limit, self::MESSAGE_PAGE));
+        $audiences = array_map(fn (MessageAudience $a): string => $a->value, $this->viewer->readableAudiences());
+        $query = $item->messages()->whereIn('audience', $audiences)->with('author');
+
+        if ($before !== null) {
+            // The cursor must be a message this viewer may read on this item; any other id is
+            // refused the same way, so a cursor never confirms a message outside the audiences.
+            $cursor = $item->messages()->whereIn('audience', $audiences)->whereKey($before)->first(['id', 'created_at']);
+            if ($cursor === null) {
+                throw ValidationException::withMessages(['before' => 'That cursor is not part of this conversation.']);
+            }
+            $query->where(fn ($q) => $q
+                ->where('created_at', '<', $cursor->created_at)
+                ->orWhere(fn ($q) => $q->where('created_at', $cursor->created_at)->where('id', '<', $cursor->id)));
+        }
+
+        // Newest first to take the window, then oldest first for the reader.
+        $rows = $query->orderByDesc('created_at')->orderByDesc('id')->limit($limit + 1)->get();
+        $page = $rows->take($limit)->reverse()->values();
+
+        return [
+            'messages' => $page->map(fn (ItemMessage $message): array => $this->message($message))->all(),
+            'next_cursor' => $rows->count() > $limit ? $page->first()?->id : null,
+        ];
     }
 
     public function message(ItemMessage $message): array

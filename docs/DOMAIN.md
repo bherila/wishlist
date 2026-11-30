@@ -103,6 +103,8 @@ Both the list and the card share `ListBase`:
 
 `author` is null for a system notice. `messages()` returns only the audiences the viewer may read. `message()` throws for a message outside them.
 
+`messages(item, before?, limit?)` (and `ListMessages`, input `before` and `limit`) returns `{ "messages": [...], "next_cursor": "01J…" | null }`: the newest page of up to 100 messages (`limit`, default and maximum 100), oldest first. Pass `next_cursor` back as `before` for the page of older messages; it is null when none are left. A `before` that is not a message the viewer may read on that item is a 422, the same for every such id.
+
 ### Member (`member()`, `members()`)
 
 ```json

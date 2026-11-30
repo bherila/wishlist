@@ -89,8 +89,8 @@ final class ItemActionsTest extends DomainTestCase
         $this->assertNull($notice->author_id);
         $this->assertStringContainsString('Olive Owner changed this item', $notice->body);
         $this->assertSame(0, $asOwner['question_count']);
-        $this->assertSame([], app(ListMessages::class)->handle($this->owner, $item));
-        $this->assertCount(1, app(ListMessages::class)->handle($this->guest, $item));
+        $this->assertSame([], app(ListMessages::class)->handle($this->owner, $item)['messages']);
+        $this->assertCount(1, app(ListMessages::class)->handle($this->guest, $item)['messages']);
         Event::assertDispatched(ItemChangedAfterClaim::class, fn (ItemChangedAfterClaim $e) => $e->change === 'updated' && $e->claimerIds === [$this->guest->id]);
         Event::assertDispatched(MessagePosted::class);
         $this->assertTrue(ListEvent::query()->where('type', 'item_edited')->exists());
