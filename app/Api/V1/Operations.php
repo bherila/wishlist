@@ -11,6 +11,7 @@ use App\Api\V1\Handlers\ListHandler;
 use App\Api\V1\Handlers\MemberHandler;
 use App\Api\V1\Handlers\MessageHandler;
 use App\Api\V1\Handlers\NotificationHandler;
+use App\Domain\Lists\Projections\ListProjection;
 use Bherila\McpLaravelBridge\Capabilities\Effect;
 use Bherila\McpLaravelBridge\Capabilities\McpBinding;
 use Bherila\McpLaravelBridge\Capabilities\Operation;
@@ -163,7 +164,8 @@ final class Operations
 
             self::op('messages.list', 'List messages', 'An item\'s conversation, as your role lets you see it. Each message names its audience.',
                 Effect::Read, new Requirement(['lists:read']), 'GET', '/items/{item}/messages', [MessageHandler::class, 'index'],
-                Schema::object(['item' => $itemId], ['item']), self::data(self::threadSchema($item, $message))),
+                Schema::object(['item' => $itemId, 'before' => Schema::string(26, 'An earlier page\'s next_cursor: the messages before it.')], ['item']),
+                self::data(self::threadSchema($item, $message))),
             self::op('messages.post', 'Post message', 'Post in an item\'s conversation. audience "guests" (the default, "Family only") is never shown to the list\'s owners; "everyone" asks the owners. An owner\'s message is always "everyone".',
                 Effect::LocalWrite, new Requirement(['messages:write']), 'POST', '/items/{item}/messages', [MessageHandler::class, 'store'],
                 Schema::object(['item' => $itemId, 'body' => Schema::string(5000, 'Plain text.', min: 1), 'audience' => Schema::enum(self::AUDIENCES, 'Defaults to guests.')], ['item', 'body']),
@@ -397,10 +399,11 @@ final class Operations
             'role' => $fields['role'],
             'list' => Schema::object(['id' => $fields['id'], 'title' => $fields['title'], 'owners' => $fields['owners']], ['id', 'title', 'owners']),
             'item' => $item,
-            'messages' => Schema::list($message, 1000),
+            'messages' => Schema::list($message, ListProjection::MESSAGE_PAGE, 'The newest page, oldest first.'),
+            'next_cursor' => Schema::string(26, 'Pass as `before` for the page before this one; null on the first message.', nullable: true),
             'following' => Schema::boolean('Guests only: you get its new messages.'),
             'muted' => Schema::boolean('You muted its emails and pushes.'),
-        ], ['role', 'list', 'item', 'messages', 'muted']);
+        ], ['role', 'list', 'item', 'messages', 'next_cursor', 'muted']);
     }
 
     /** @return array<string, mixed> */

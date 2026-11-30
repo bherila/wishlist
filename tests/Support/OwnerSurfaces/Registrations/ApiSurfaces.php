@@ -36,7 +36,7 @@ final class ApiSurfaces implements SurfaceRegistrations
             'items.create' => ['POST', fn (F $f) => '/lists/'.$f->list->id.'/items', fn (F $f) => ['name' => 'New thing']],
             'items.update' => ['PUT', fn (F $f) => '/items/'.$f->claimedItem->id, fn (F $f) => ['name' => 'Renamed teapot', 'quantity' => 2]],
             'items.delete' => ['DELETE', fn (F $f) => '/items/'.$f->claimedItem->id],
-            'items.reorder' => ['POST', fn (F $f) => '/lists/'.$f->list->id.'/items/reorder', fn (F $f) => ['item_ids' => [$f->plainItem->id, $f->partialItem->id, $f->claimedItem->id]]],
+            'items.reorder' => ['POST', fn (F $f) => '/lists/'.$f->list->id.'/items/reorder', fn (F $f) => ['item_ids' => array_reverse($f->list->items()->orderBy('position')->pluck('id')->all())]],
             'items.follow' => ['POST', fn (F $f) => '/items/'.$f->claimedItem->id.'/follow'],
             'items.unfollow' => ['DELETE', fn (F $f) => '/items/'.$f->claimedItem->id.'/follow'],
             'claims.claim' => ['POST', fn (F $f) => '/items/'.$f->plainItem->id.'/claim', fn (F $f) => ['quantity' => 1]],

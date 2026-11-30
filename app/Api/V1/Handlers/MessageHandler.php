@@ -17,15 +17,15 @@ use Illuminate\Http\Request;
 final class MessageHandler extends Handler
 {
     /**
-     * The conversation page: the projected item and the messages the viewer may read
-     * (ListMessages), with the viewer's own mute switch. An owner's thread carries no
+     * The conversation page: the projected item and the newest page of messages the
+     * viewer may read (ListMessages; `before` pages back), with the viewer's own mute switch. An owner's thread carries no
      * follower data at all, so nothing in it can count guests.
      */
     public function index(Request $request, ListMessages $action): JsonResponse
     {
         $actor = $this->actor($request);
         $item = $this->item($request);
-        $messages = $action->handle($actor, $item);
+        $page = $action->handle($actor, $item, array_filter(['before' => $request->query('before')], static fn (mixed $value): bool => $value !== null));
         $viewer = ListViewer::forItem($actor, $item);
         $projection = Projections::for($viewer);
         $card = $projection->card();
@@ -35,7 +35,8 @@ final class MessageHandler extends Handler
             'role' => $viewer->role->value,
             'list' => ['id' => $card['id'], 'title' => $card['title'], 'owners' => $card['owners']],
             'item' => $projection->item($item),
-            'messages' => $messages,
+            'messages' => $page['messages'],
+            'next_cursor' => $page['next_cursor'],
             'muted' => $muted,
         ];
         if ($viewer->isGuest()) {
