@@ -7,6 +7,7 @@ use App\Http\Controllers\MemberInvitationController;
 use App\Http\Controllers\NotificationPreferenceController;
 use App\Http\Controllers\PushSubscriptionController;
 use App\Http\Middleware\RequireConfiguredSignIn;
+use App\Support\E2eLogin;
 use BWH\Auth\OAuth\Server\AgentOAuthServer;
 use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
 use Illuminate\Support\Facades\Route;
@@ -109,3 +110,8 @@ Route::middleware(['auth', 'throttle:invitation-links'])->group(function (): voi
         ->where(['list' => '[0-9A-Za-z]{26}', 'member' => '[0-9]+'])
         ->name('members.invitation.show');
 });
+
+// The Playwright suite's sign-in: absent (404) unless APP_ENV=testing and E2E_LOGIN_ENABLED=true.
+if (E2eLogin::enabled()) {
+    require __DIR__.'/e2e.php';
+}
