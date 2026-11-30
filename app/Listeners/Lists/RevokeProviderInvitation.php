@@ -33,9 +33,14 @@ final class RevokeProviderInvitation implements ShouldQueue
 
     public function handle(MemberRemoved $event): void
     {
-        $invitationId = $event->providerInvitationId;
         $member = ListMember::query()->find($event->member->id);
-        if ($invitationId === null || $member === null || $member->removed_at === null || $member->user_id !== null) {
+        if ($member === null || $member->removed_at === null || $member->user_id !== null) {
+            return;
+        }
+        // None at removal: an invitation still being created (the provider was busy) may have
+        // landed on the row since. The row is still removed, so that one is ended too.
+        $invitationId = $event->providerInvitationId ?? $member->provider_invitation_id;
+        if ($invitationId === null) {
             return;
         }
         if ($member->provider_invitation_id === $invitationId) {

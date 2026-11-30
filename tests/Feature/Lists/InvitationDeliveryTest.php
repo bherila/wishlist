@@ -202,6 +202,25 @@ final class InvitationDeliveryTest extends WiringTestCase
         $this->assertNull($row->refresh()->provider_invitation_link);
     }
 
+    public function test_an_invitation_created_while_the_removal_was_in_flight_is_still_revoked(): void
+    {
+        $this->provider->refuseNext('create', ApplicationInvitationError::Unavailable);
+        $member = app(InviteMember::class)->handle($this->owner, $this->list, ['email' => 'pending@example.test']);
+        $row = ListMember::query()->findOrFail((int) $member['id']);
+        $this->assertNull($row->provider_invitation_id);
+
+        Event::fake([MemberRemoved::class]);
+        app(RemoveMember::class)->handle($this->owner, $row);
+        // A create that was already in flight lands on the (still removed) row afterwards.
+        $issued = $this->provider->create('sub'.$this->owner->id, 'pending@example.test');
+        $row->forceFill(['provider_invitation_id' => $issued->id, 'provider_invitation_link' => $issued->link()])->save();
+
+        app(RevokeProviderInvitation::class)->handle($this->removals()[0]);
+
+        $this->assertSame('revoked', $this->provider->invitation($issued->id)['status'] ?? null);
+        $this->assertNull($row->refresh()->provider_invitation_link);
+    }
+
     /** @return list<MemberRemoved> */
     private function removals(): array
     {
