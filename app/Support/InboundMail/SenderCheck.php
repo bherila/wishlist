@@ -15,7 +15,9 @@ use App\Support\InboundMail\Contracts\ReplyParticipants;
  *
  * From is a header anyone can write. When `inbound-mail.trusted_authserv_id` is set,
  * the topmost Authentication-Results header carrying that authserv-id (the mailbox
- * host's own verdict, RFC 8601) must also report `dmarc=pass`.
+ * host's own verdict, RFC 8601) must also report `dmarc=pass`. That is sound only on a
+ * host that strips incoming headers claiming its authserv-id or prepends its own above
+ * them (SECURITY.md, "Inbound mail").
  */
 final class SenderCheck
 {

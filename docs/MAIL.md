@@ -94,7 +94,9 @@ People answer a thread email by replying to it. The pieces live in
       normalising, and, when `MAIL_INBOUND_TRUSTED_AUTHSERV_ID` is set, the mailbox
       host's own `Authentication-Results` must say `dmarc=pass`. Otherwise the message is
       **held**, and `Contracts\HeldReplyNotifier` tells the bound address (never the
-      `From` address); the recipient's confirmation calls `releaseHeld()`;
+      `From` address); the recipient's confirmation calls `releaseHeld()`. Set
+      `MAIL_INBOUND_TRUSTED_AUTHSERV_ID` only for a host that strips or overrides incoming
+      `Authentication-Results` claiming its id (SECURITY.md, "Inbound mail");
    5. extract the reply (`ReplyTextExtractor`): text/plain first, then HTML converted to
       text, cut at the quoted history and signature the common clients write (Gmail and
       Apple "On … wrote:", Outlook's From/Sent block and `divRplyFwdMsg`, `>` quoting,
