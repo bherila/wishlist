@@ -36,10 +36,16 @@ final class Projections
             ->limit(500)
             ->get();
 
+        // A fixed number of queries however many cards: roles, counts, owners and the guest
+        // cards' unit counts are each loaded for every list at once.
+        $viewers = ListViewer::forMany($user, $lists);
+        OwnerProjection::preloadCards($lists);
+        GuestProjection::preloadUnitCounts($lists->filter(fn (WishList $list): bool => $viewers[$list->id]->isGuest())->values(), $user);
+
         $mine = [];
         $shared = [];
         foreach ($lists as $list) {
-            $viewer = ListViewer::for($user, $list);
+            $viewer = $viewers[$list->id];
             $card = self::for($viewer)->card();
             if ($viewer->isOwner()) {
                 $mine[] = $card;

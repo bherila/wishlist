@@ -7,6 +7,7 @@ use App\Models\ListMember;
 use App\Models\User;
 use App\Models\WishList;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 
 /**
@@ -31,13 +32,54 @@ final readonly class ListViewer
 
     public static function for(User $user, WishList $list): self
     {
-        $member = $list->members()
+        $member = self::activeRows($user)->where('list_id', $list->id)->first();
+
+        return self::decide($user, $list, $member);
+    }
+
+    /**
+     * The viewers of many lists in one query (the dashboard). The same rule as for().
+     *
+     * @param  iterable<WishList>  $lists
+     * @return array<string, self> keyed by list id
+     */
+    public static function forMany(User $user, iterable $lists): array
+    {
+        $byId = [];
+        foreach ($lists as $list) {
+            $byId[$list->id] = $list;
+        }
+        if ($byId === []) {
+            return [];
+        }
+
+        $members = [];
+        foreach (self::activeRows($user)->whereIn('list_id', array_keys($byId))->get() as $row) {
+            // Rows come owner-first, so the first row per list is the one that decides.
+            $members[$row->list_id] ??= $row;
+        }
+
+        $viewers = [];
+        foreach ($byId as $id => $list) {
+            $viewers[$id] = self::decide($user, $list, $members[$id] ?? null);
+        }
+
+        return $viewers;
+    }
+
+    /** @return Builder<ListMember> */
+    private static function activeRows(User $user): Builder
+    {
+        return ListMember::query()
             ->where('user_id', $user->id)
             ->whereNull('removed_at')
             // Should a user hold two rows on one list, the owner row wins: owner-side is blind.
             ->orderByRaw("case when role = 'owner' then 0 else 1 end")
-            ->first();
+            ->orderBy('id');
+    }
 
+    private static function decide(User $user, WishList $list, ?ListMember $member): self
+    {
         $role = match ($member?->role) {
             MemberRole::Owner => ViewerRole::Owner,
             MemberRole::Guest => ViewerRole::Guest,

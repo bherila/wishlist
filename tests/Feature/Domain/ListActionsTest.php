@@ -9,12 +9,16 @@ use App\Domain\Lists\Actions\CreateList;
 use App\Domain\Lists\Actions\ListLists;
 use App\Domain\Lists\Actions\ShowList;
 use App\Domain\Lists\Actions\UpdateList;
+use App\Domain\Lists\ListViewer;
 use App\Domain\Lists\MemberRole;
+use App\Domain\Lists\Projections\Projections;
 use App\Models\Item;
 use App\Models\ListMember;
+use App\Models\User;
 use App\Models\WishList;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 final class ListActionsTest extends DomainTestCase
@@ -117,5 +121,72 @@ final class ListActionsTest extends DomainTestCase
 
         $this->expectException(ModelNotFoundException::class);
         app(ShowList::class)->handle($this->guest, $this->list);
+    }
+
+    public function test_the_dashboard_runs_the_same_number_of_queries_for_one_list_or_five(): void
+    {
+        $few = $this->dashboardUser(1);
+        $many = $this->dashboardUser(5);
+
+        $fewQueries = $this->countQueries(fn () => app(ListLists::class)->handle($few));
+        $manyQueries = $this->countQueries(fn () => app(ListLists::class)->handle($many));
+
+        $this->assertSame($fewQueries, $manyQueries, 'Dashboard queries grow with the number of cards.');
+        $this->assertLessThanOrEqual(8, $manyQueries);
+    }
+
+    public function test_batched_dashboard_cards_match_the_single_list_projection(): void
+    {
+        $user = $this->dashboardUser(3);
+
+        $dashboard = app(ListLists::class)->handle($user);
+
+        $this->assertCount(3, $dashboard['mine']);
+        $this->assertCount(3, $dashboard['shared']);
+        foreach ([...$dashboard['mine'], ...$dashboard['shared']] as $card) {
+            $list = WishList::query()->whereKey($card['id'])->sole();
+            $this->assertSame(Projections::for(ListViewer::for($user, $list))->card(), $card);
+        }
+        $this->assertSame([2, 4, 1], [$dashboard['shared'][0]['available_count'], $dashboard['shared'][0]['total_quantity'], $dashboard['shared'][0]['my_claim_count']]);
+        $this->assertSame([2, 1], [$dashboard['mine'][0]['item_count'], $dashboard['mine'][0]['member_count']]);
+        $this->assertCount(2, $dashboard['shared'][0]['owners']);
+    }
+
+    /** A user who owns `$count` lists and is a guest on `$count` more, each with items and claims. */
+    private function dashboardUser(int $count): User
+    {
+        $user = User::factory()->create();
+        for ($i = 0; $i < $count; $i++) {
+            $owned = WishList::factory()->ownedBy($user)->create(['title' => "Mine {$i}", 'event_date' => null]);
+            $guest = User::factory()->create();
+            ListMember::factory()->forUser($guest)->guest()->create(['list_id' => $owned->id]);
+            $item = Item::factory()->create(['list_id' => $owned->id, 'quantity' => 2]);
+            Item::factory()->create(['list_id' => $owned->id]);
+            app(ClaimItem::class)->handle($guest, $item, 1);
+
+            $host = User::factory()->create();
+            $shared = WishList::factory()->ownedBy($host)->create(['title' => "Shared {$i}", 'event_date' => null]);
+            ListMember::factory()->forUser(User::factory()->create())->owner()->create(['list_id' => $shared->id]);
+            ListMember::factory()->forUser($user)->guest()->create(['list_id' => $shared->id]);
+            $other = User::factory()->create();
+            ListMember::factory()->forUser($other)->guest()->create(['list_id' => $shared->id]);
+            $wanted = Item::factory()->create(['list_id' => $shared->id, 'quantity' => 3]);
+            Item::factory()->create(['list_id' => $shared->id, 'quantity' => 1]);
+            app(ClaimItem::class)->handle($user, $wanted, 1);
+            app(ClaimItem::class)->handle($other, $wanted, 1);
+        }
+
+        return $user;
+    }
+
+    private function countQueries(callable $call): int
+    {
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $call();
+        $count = count(DB::getQueryLog());
+        DB::disableQueryLog();
+
+        return $count;
     }
 }

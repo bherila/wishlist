@@ -6,6 +6,8 @@ use App\Domain\Lists\MessageAudience;
 use App\Models\Claim;
 use App\Models\Item;
 use App\Models\ItemFollower;
+use App\Models\User;
+use App\Models\WishList;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
@@ -15,6 +17,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  */
 final class GuestProjection extends OwnerProjection
 {
+    /** The relation unitCounts() reads: the list's items with claim totals only. */
+    private const UNIT_ITEMS = 'unitCountItems';
+
     public function card(): array
     {
         return parent::card() + $this->unitCounts();
@@ -31,23 +36,66 @@ final class GuestProjection extends OwnerProjection
     }
 
     /**
-     * Units across the list: still available, wanted in total, claimed by the viewer.
+     * Units across the list: still available, wanted in total, claimed by the viewer. An item
+     * claimed past its quantity (the owner lowered it) counts as 0 available, never negative.
      *
      * @return array{available_count: int, total_quantity: int, my_claim_count: int}
      */
     private function unitCounts(): array
     {
+        $list = $this->viewer->list;
+        // Preloaded only by Projections::dashboard(); otherwise read fresh, never cached on
+        // the model, so a later projection of the same list sees later claims.
+        /** @var Collection<int, Item> $items */
+        $items = $list->relationLoaded(self::UNIT_ITEMS)
+            ? $list->getRelation(self::UNIT_ITEMS)
+            : self::unitItems([$list->id], $this->viewer->user)->get($list->id) ?? new Collection;
+
         $available = 0;
         $total = 0;
         $mine = 0;
-        foreach ($this->loadItems() as $item) {
-            $claims = $this->claimsOf($item);
+        foreach ($items as $item) {
             $total += $item->quantity;
-            $available += max(0, $item->quantity - (int) $claims->sum('quantity'));
-            $mine += (int) $claims->where('user_id', $this->viewer->user->id)->sum('quantity');
+            $available += max(0, $item->quantity - (int) $item->getAttribute('claimed_units'));
+            $mine += (int) $item->getAttribute('my_claimed_units');
         }
 
         return ['available_count' => $available, 'total_quantity' => $total, 'my_claim_count' => $mine];
+    }
+
+    /**
+     * Load each list's items with claim totals, for many lists in one query (the dashboard).
+     *
+     * @param  Collection<int, WishList>  $lists
+     */
+    public static function preloadUnitCounts(Collection $lists, User $viewer): void
+    {
+        if ($lists->isEmpty()) {
+            return;
+        }
+
+        $items = self::unitItems($lists->modelKeys(), $viewer);
+        foreach ($lists as $list) {
+            $list->setRelation(self::UNIT_ITEMS, $items->get($list->id) ?? new Collection);
+        }
+    }
+
+    /**
+     * Items of the given lists with their claim totals, grouped by list id.
+     *
+     * @param  array<int, string>  $listIds
+     * @return \Illuminate\Support\Collection<string, Collection<int, Item>>
+     */
+    private static function unitItems(array $listIds, User $viewer): \Illuminate\Support\Collection
+    {
+        /** @var \Illuminate\Support\Collection<string, Collection<int, Item>> */
+        return Item::query()
+            ->select(['id', 'list_id', 'quantity'])
+            ->whereIn('list_id', $listIds)
+            ->withSum('claims as claimed_units', 'quantity')
+            ->withSum(['claims as my_claimed_units' => fn ($q) => $q->where('user_id', $viewer->id)], 'quantity')
+            ->get()
+            ->groupBy('list_id');
     }
 
     public function item(Item $item): array
