@@ -31,8 +31,9 @@ they replace: add defaulted columns; drop or rename only in a later release.
 
 ### One-time setup
 
-1. Create the application directory on the account, its `.env` (from `.env.example`, with
-   production values), and the database. The deploy never creates `.env` secrets.
+1. Create the database and the server-owned env file named by `DEPLOY_ENV_SOURCE` (from
+   `.env.example`, with production values). The deploy creates the application directory, and
+   never creates `.env` secrets.
 2. Create a GitHub Environment named `prod`. Under **Deployment branches and tags** choose
    **Selected branches and tags** and add `main`. `deploy.yml` runs only on pushes to `main`,
    but a branch can edit its own copy of the workflow; this setting is what keeps a branch
@@ -55,6 +56,7 @@ they replace: add defaulted columns; drop or rename only in a later release.
 | `DEPLOY_ENABLED` | yes | `true` to deploy. Anything else skips the deploy job. |
 | `DEPLOY_DIR` | yes | The application directory under the account home, e.g. `example-laravel`. Never a webroot such as `public_html`. |
 | `SITE_URL` | yes | The site's public `https://` URL, e.g. `https://app.example.test`. Health checks and `APP_URL` use it. |
+| `DEPLOY_ENV_SOURCE` | for a new site | A file under the account home, e.g. `.config/example-app/deployment.env` (mode 600), installed as `.env` on every deploy. A first atomic deploy has no previous release to copy `.env` from, so it fails without this. Edit this file, not the release's `.env`, which the next deploy replaces. |
 | `WEBROOT_SYMLINK` | no | The account-home name of the site's document root, e.g. `app.example.test`, kept as a symlink to `<DEPLOY_DIR>/public`. A real directory there fails the deploy and is never removed. |
 | `ATOMIC_INITIAL_LIVE_COMMIT` | no | Only when converting an existing in-place deployment: the exact commit currently live. |
 | `ATOMIC_RECOVERY_RELEASE_ID` | no | Only to finish an interrupted deploy: the release id the failed run printed. Clear it afterwards. |
