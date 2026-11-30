@@ -8,6 +8,7 @@
     "build": "vite build",
     "dev": "vite",
     "test": "jest --passWithNoTests",
+    "test:e2e": "playwright test",
     "type-check": "tsc --noEmit",
     "lint": "oxlint --type-aware",
     "lint:fix": "oxlint --type-aware --fix",
@@ -16,6 +17,7 @@
   },
   "devDependencies": {
     "@jest/types": "^30.5.1",
+    "@playwright/test": "^1.65.1",
     "@swc/core": "^1.16.22",
     "@swc/jest": "^0.2.39",
     "@tailwindcss/typography": "^0.5.20",
