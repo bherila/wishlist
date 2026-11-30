@@ -21,7 +21,7 @@ use Illuminate\Support\Carbon;
  * @property int|null $reply_token_id
  * @property InboundStatus $status
  * @property string|null $status_reason
- * @property string|null $raw_message
+ * @property string|null $raw_message base64 of the raw message (it may hold bytes that are not UTF-8)
  * @property Carbon $received_at
  * @property Carbon|null $processed_at
  * @property Carbon $created_at
@@ -55,6 +55,27 @@ class InboundEmail extends Model
             'received_at' => 'datetime',
             'processed_at' => 'datetime',
         ];
+    }
+
+    /**
+     * Raw mail is bytes, not text: an 8bit part can hold any encoding, and a UTF-8 column
+     * would refuse it. Stored base64 so every message can be recorded.
+     */
+    public static function encodeRaw(string $raw): string
+    {
+        return base64_encode($raw);
+    }
+
+    /** The raw message, or null once pruned. */
+    public function rawMessage(): ?string
+    {
+        if ($this->raw_message === null) {
+            return null;
+        }
+
+        $raw = base64_decode($this->raw_message, true);
+
+        return $raw === false ? null : $raw;
     }
 
     /**

@@ -48,6 +48,7 @@ final class InboundPipeline
             try {
                 $messageId = $message->messageId();
                 $from = $message->fromAddress();
+                $from = $from === null ? null : mb_substr($from, 0, 320);
                 $subject = $message->subject();
             } catch (Throwable) {
                 // Recorded and dropped below, so one malformed message cannot wedge the mailbox.
@@ -69,7 +70,7 @@ final class InboundPipeline
                 'from_address' => $from,
                 'subject' => $subject,
                 'status' => InboundStatus::Processing,
-                'raw_message' => $tooLarge ? null : $message->raw,
+                'raw_message' => $tooLarge ? null : InboundEmail::encodeRaw($message->raw),
                 'received_at' => $message->receivedAt ?? now(),
             ]);
         } catch (UniqueConstraintViolationException) {
@@ -98,7 +99,8 @@ final class InboundPipeline
      */
     public function releaseHeld(InboundEmail $row): InboundStatus
     {
-        if ($row->status !== InboundStatus::Held || $row->raw_message === null) {
+        $raw = $row->rawMessage();
+        if ($row->status !== InboundStatus::Held || $raw === null) {
             return $row->status;
         }
 
@@ -107,7 +109,7 @@ final class InboundPipeline
             return $this->finish($row, InboundStatus::DroppedInvalidToken, 'token_unusable_at_release');
         }
 
-        $message = new InboundMessage($row->source, $row->source_id, $row->raw_message, CarbonImmutable::parse($row->received_at));
+        $message = new InboundMessage($row->source, $row->source_id, $raw, CarbonImmutable::parse($row->received_at));
 
         return $this->post($row, $message, $token);
     }

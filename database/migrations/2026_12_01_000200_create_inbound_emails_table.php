@@ -21,7 +21,8 @@ return new class extends Migration
             $table->foreignId('reply_token_id')->nullable()->constrained('reply_tokens')->nullOnDelete();
             $table->string('status', 32);
             $table->string('status_reason', 255)->nullable();
-            // The raw RFC 5322 message, dropped by inbound-mail:prune after the raw retention.
+            // The raw RFC 5322 message, base64 (raw mail is bytes, not always UTF-8), dropped
+            // by inbound-mail:prune after the raw retention.
             $table->longText('raw_message')->nullable();
             $table->timestamp('received_at');
             $table->timestamp('processed_at')->nullable();

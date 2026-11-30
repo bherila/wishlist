@@ -235,6 +235,20 @@ final class InboundPipelineTest extends TestCase
         $this->assertSame([], $this->posted);
     }
 
+    public function test_a_message_with_bytes_that_are_not_utf8_is_recorded_and_still_released(): void
+    {
+        $issued = $this->issue(Audience::Guests);
+        $raw = "From: someone@forged.example.test\r\nTo: r-{$issued->token}@reply.example.test\r\nMessage-ID: <latin1@example.test>\r\n"
+            ."Content-Type: text/plain; charset=iso-8859-1\r\nContent-Transfer-Encoding: 8bit\r\nSubject: hi\r\n\r\nCaf\xE9 au lait\r\n";
+
+        $this->assertSame(InboundStatus::Held, $this->pipeline()->process(new InboundMessage('test', 'latin1', $raw)));
+        $row = InboundEmail::query()->sole();
+        $this->assertSame($raw, $row->rawMessage());
+
+        $this->assertSame(InboundStatus::Posted, $this->pipeline()->releaseHeld($row));
+        $this->assertSame('Café au lait', $this->postedReply(0)->body);
+    }
+
     public function test_the_poll_command_processes_and_marks_each_message(): void
     {
         $issued = $this->issue(Audience::Guests);
