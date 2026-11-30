@@ -238,8 +238,19 @@ export interface InviteInput {
   note?: string | null;
 }
 
+/** Why `members.invite` did not invite an address. */
+export type InviteFailureCode = 'already_member' | 'invalid' | 'rate_limited';
+
+export interface InviteFailure {
+  email: string;
+  code: InviteFailureCode;
+  message: string;
+}
+
 export interface InviteResult {
   members: Member[];
+  /** Addresses not invited; the rest of the call still went out. */
+  failed: InviteFailure[];
 }
 
 // ---------------------------------------------------------------------------

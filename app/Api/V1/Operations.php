@@ -179,7 +179,7 @@ final class Operations
                 Schema::object(['list' => $listId, 'emails' => Schema::list(Schema::string(254, min: 3), 20), 'note' => Schema::string(1000, nullable: true)], ['list', 'emails']),
                 self::data(Schema::object([
                     'members' => Schema::list($member, 20),
-                    'failed' => Schema::list(Schema::object(['email' => Schema::string(254), 'message' => Schema::string(500)], ['email', 'message']), 20, 'Addresses not invited, each with the reason.'),
+                    'failed' => Schema::list(Schema::object(['email' => Schema::string(254), 'code' => Schema::enum(['already_member', 'invalid', 'rate_limited']), 'message' => Schema::string(500)], ['email', 'code', 'message']), 20, 'Addresses not invited, each with a code and the reason.'),
                 ], ['members', 'failed'])), [201]),
             self::op('members.resend', 'Resend invitation', 'Send a member who has not joined their invitation again.',
                 Effect::ExternalWrite, new Requirement(['members:write']), 'POST', '/lists/{list}/members/{member}/resend', [MemberHandler::class, 'resend'],
