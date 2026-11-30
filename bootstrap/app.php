@@ -2,6 +2,8 @@
 
 use App\Support\SignIn;
 use BWH\Auth\Http\Middleware\RequireActiveProviderSession;
+use BWH\Auth\OAuth\Server\OAuthProtectedResource;
+use Illuminate\Auth\AuthenticationException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -33,6 +35,10 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->web(append: [RequireActiveProviderSession::class, 'throttle:web-writes']);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
+        // An unauthenticated agent request answers the RFC 9728 challenge naming its own
+        // resource's metadata (ExpectOAuthResource on /api/v1 and /api/v1/mcp).
+        $exceptions->render(fn (AuthenticationException $exception, Request $request) => OAuthProtectedResource::unauthenticated($request));
+
         $exceptions->shouldRenderJsonWhen(
             fn (Request $request) => $request->is('api/*') || $request->expectsJson(),
         );
