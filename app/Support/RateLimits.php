@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Api\V1\Auth\InternalApiDispatch;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
@@ -29,8 +30,31 @@ final class RateLimits
     /** Notification preference updates one account may make per minute. */
     public const NOTIFICATION_PREFERENCES_PER_MINUTE = 30;
 
+    /** /api/v1, per caller. An MCP tool's in-process call was counted by the MCP route. */
+    public const API_PER_MINUTE = 120;
+
+    /** Operations that email someone (invite, resend), per caller. */
+    public const API_INVITES_PER_HOUR = 30;
+
+    public const MCP_PER_MINUTE = 120;
+
+    public const OPENAPI_PER_MINUTE = 60;
+
+    public const OAUTH_REGISTER_PER_HOUR = 10;
+
+    public const OAUTH_TOKEN_PER_MINUTE = 60;
+
     public static function register(): void
     {
+        RateLimiter::for('api', fn (Request $request): Limit => app(InternalApiDispatch::class)->principal() !== null
+            ? Limit::none()
+            : Limit::perMinute(self::API_PER_MINUTE)->by(self::actor($request)));
+        RateLimiter::for('api-invites', fn (Request $request): Limit => Limit::perHour(self::API_INVITES_PER_HOUR)->by(self::actor($request)));
+        RateLimiter::for('mcp', fn (Request $request): Limit => Limit::perMinute(self::MCP_PER_MINUTE)->by(self::actor($request)));
+        RateLimiter::for('openapi', fn (Request $request): Limit => Limit::perMinute(self::OPENAPI_PER_MINUTE)->by('ip:'.$request->ip()));
+        RateLimiter::for('oauth-token', fn (Request $request): Limit => Limit::perMinute(self::OAUTH_TOKEN_PER_MINUTE)->by('ip:'.$request->ip()));
+        RateLimiter::for('oauth-register', fn (Request $request): Limit => Limit::perHour(self::OAUTH_REGISTER_PER_HOUR)->by('ip:'.$request->ip()));
+
         // The backstop on every web route (bootstrap/app.php): a write with no limiter of its
         // own still cannot be repeated without bound. Its bucket is separate from every
         // route's own limiter, and generous, so no ordinary session reaches it. Reads are
