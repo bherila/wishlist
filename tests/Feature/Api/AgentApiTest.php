@@ -44,8 +44,8 @@ final class AgentApiTest extends TestCase
         $ids = array_map(static fn ($operation): string => $operation->id, $registry->all());
         $this->assertSame([
             'context.get', 'lists.list', 'lists.get', 'lists.create', 'lists.update', 'lists.archive',
-            'items.create', 'items.update', 'items.delete', 'items.reorder', 'claims.claim', 'claims.release',
-            'messages.list', 'messages.post', 'members.list', 'members.invite', 'members.resend', 'members.remove',
+            'items.create', 'items.update', 'items.delete', 'items.reorder', 'items.follow', 'items.unfollow',
+            'claims.claim', 'claims.release', 'messages.list', 'messages.post', 'members.list', 'members.invite', 'members.resend', 'members.remove',
             'invites.suggest', 'notifications.preferences.get', 'notifications.preferences.update',
             'push.subscriptions.create', 'push.subscriptions.delete',
         ], $ids);
@@ -87,6 +87,20 @@ final class AgentApiTest extends TestCase
                 || array_key_exists($name, self::NON_OPERATION_ROUTES))
             ->values()->all();
         $this->assertSame([], $unclassified, 'Every /api/v1 route is a registry operation or listed in NON_OPERATION_ROUTES with a reason.');
+    }
+
+    #[Test]
+    public function every_path_the_web_ui_calls_is_a_registry_route(): void
+    {
+        $source = (string) file_get_contents(resource_path('js/api/client.ts'));
+        preg_match_all('/`\$\{BASE\}([^`?]*)/', $source, $matches);
+        $this->assertNotEmpty($matches[1]);
+        $normalize = static fn (string $path): string => (string) preg_replace('/\$\{[^}]+\}|\{[^}]+\}/', '{}', $path);
+
+        $registered = array_map(static fn ($operation): string => $normalize((string) $operation->rest?->path), app(OperationRegistry::class)->all());
+        foreach (array_unique($matches[1]) as $path) {
+            $this->assertContains($normalize($path), $registered, "The UI calls /api/v1{$path}, which no operation serves.");
+        }
     }
 
     #[Test]
@@ -145,12 +159,12 @@ final class AgentApiTest extends TestCase
 
         $response = $this->withToken('test-token')->getJson('/api/v1/context')->assertOk();
 
-        $response->assertJsonPath('user.email', 'ada@example.test')
-            ->assertJsonPath('via', 'token')
-            ->assertJsonPath('scopes', ['lists:read']);
-        $this->assertContains('lists.get', $response->json('available'));
-        $this->assertNotContains('lists.create', $response->json('available'));
-        $withheld = array_column((array) $response->json('withheld'), 'reason', 'operation');
+        $response->assertJsonPath('data.user.email', 'ada@example.test')
+            ->assertJsonPath('data.via', 'token')
+            ->assertJsonPath('data.scopes', ['lists:read']);
+        $this->assertContains('lists.get', $response->json('data.available'));
+        $this->assertNotContains('lists.create', $response->json('data.available'));
+        $withheld = array_column((array) $response->json('data.withheld'), 'reason', 'operation');
         $this->assertSame('missing_scope', $withheld['lists.create']);
         $this->assertSame('no-store, private', $response->headers->get('Cache-Control'));
     }
@@ -165,10 +179,10 @@ final class AgentApiTest extends TestCase
             ->withUnencryptedCookie((string) config('session.cookie'), 'session')
             ->getJson('/api/v1/context')
             ->assertOk()
-            ->assertJsonPath('via', 'session');
+            ->assertJsonPath('data.via', 'session');
 
-        $this->assertSame(Scopes::rest(), $response->json('scopes'));
-        $this->assertSame([], $response->json('withheld'));
+        $this->assertSame(Scopes::rest(), $response->json('data.scopes'));
+        $this->assertSame([], $response->json('data.withheld'));
     }
 
     #[Test]
@@ -249,9 +263,9 @@ final class AgentApiTest extends TestCase
         $response = $this->tool('context_get');
 
         $response->assertJsonPath('result.isError', false)
-            ->assertJsonPath('result.structuredContent.via', 'mcp')
-            ->assertJsonPath('result.structuredContent.user.email', 'mcp@example.test')
-            ->assertJsonPath('result.structuredContent.scopes', ['lists:read']);
+            ->assertJsonPath('result.structuredContent.data.via', 'mcp')
+            ->assertJsonPath('result.structuredContent.data.user.email', 'mcp@example.test')
+            ->assertJsonPath('result.structuredContent.data.scopes', ['lists:read']);
     }
 
     #[Test]

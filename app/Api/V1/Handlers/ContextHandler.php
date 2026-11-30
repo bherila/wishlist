@@ -18,7 +18,7 @@ final class ContextHandler extends Handler
         $user = $principal->user;
         $report = $availability->evaluate($principal);
 
-        return new JsonResponse([
+        return new JsonResponse(['data' => [
             'user' => ['id' => (int) $user?->getKey(), 'name' => (string) $user?->name, 'email' => (string) $user?->email],
             'via' => $principal->via,
             'scopes' => $principal->scopes,
@@ -28,6 +28,6 @@ final class ContextHandler extends Handler
                 'reason' => $withheld->reason->value,
                 'detail' => $withheld->detail,
             ], $report->withheld),
-        ]);
+        ]]);
     }
 }

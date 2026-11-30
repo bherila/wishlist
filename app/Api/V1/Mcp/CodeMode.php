@@ -127,7 +127,7 @@ final class CodeMode
         return Schema::object([
             'name' => Schema::string(100, 'The read operation, as search_operations names it, for example lists.get.', min: 1),
             'arguments' => ['type' => 'object', 'description' => 'The operation\'s own arguments, as its input type declares them.', 'maxProperties' => 50],
-            'fields' => Schema::list(Schema::string(100), self::MAX_FIELDS, 'Return only these top-level fields of the result. Omit for the whole result.'),
+            'fields' => Schema::list(Schema::string(100), self::MAX_FIELDS, 'Return only these fields of the result\'s data (of each row, for a list). Omit for the whole result.'),
         ], ['name']);
     }
 
@@ -136,7 +136,7 @@ final class CodeMode
     {
         return Schema::object([
             'operation' => Schema::string(100),
-            'result' => ['type' => 'object', 'description' => 'The operation\'s result, narrowed to `fields` when given.'],
+            'result' => ['description' => 'The operation\'s `data`, narrowed to `fields` when given (each row, for a list).'],
             'fields' => ['anyOf' => [Schema::list(Schema::string(100), self::MAX_FIELDS), ['type' => 'null']]],
             'missing_fields' => Schema::list(Schema::string(100), self::MAX_FIELDS, 'Requested fields the result does not have.'),
         ], ['operation', 'result', 'fields', 'missing_fields']);

@@ -16,9 +16,11 @@ use Bherila\McpLaravelBridge\Capabilities\OperationRegistry;
 use Bherila\McpLaravelBridge\Capabilities\PrincipalResolver;
 use Bherila\McpLaravelBridge\Http\McpHttpPolicy;
 use Bherila\McpLaravelBridge\Http\OperationRoutes;
+use BWH\Auth\OAuth\ProviderApplications;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\View;
 use Illuminate\Support\Facades\Vite;
 use Illuminate\Support\ServiceProvider;
 use Spatie\Csp\AddCspHeaders;
@@ -59,6 +61,18 @@ class AppServiceProvider extends ServiceProvider
     {
         RateLimits::register();
         OperationRoutes::macro();
+
+        // The app switcher: the applications the provider listed at sign-in, kept in the
+        // session (auth-laravel ProviderApplications).
+        View::composer('layouts.app', static function ($view): void {
+            $request = request();
+            $self = rtrim((string) config('app.url'), '/');
+            $view->with('switcherApps', $request->hasSession() ? array_map(static fn (array $app): array => [
+                'name' => $app['name'],
+                'url' => $app['url'],
+                'current' => rtrim($app['url'], '/') === $self,
+            ], ProviderApplications::forRequest($request)) : []);
+        });
         MailTransports::register();
 
         // Register login event listener

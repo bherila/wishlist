@@ -222,17 +222,25 @@ MARKDOWN;
             return self::error('The operation returned a response that failed its output contract.');
         }
 
+        // Every operation answers {data: ...}; `fields` narrows the data object, or each
+        // row of a data list.
+        $data = $structured['data'] ?? null;
         $fields = array_values(array_filter(array_slice((array) ($arguments['fields'] ?? []), 0, CodeMode::MAX_FIELDS), is_string(...)));
-        $narrowed = $fields === [] ? $structured : array_intersect_key($structured, array_flip($fields));
-        if ($narrowed === []) {
-            return self::error(sprintf('The %s result has none of the fields asked for. It has: %s.', $operation->id, implode(', ', array_keys($structured))));
+        $narrow = static fn (mixed $row): mixed => is_array($row) && ! array_is_list($row) ? (object) array_intersect_key($row, array_flip($fields)) : $row;
+        $rows = is_array($data) && array_is_list($data) ? $data : [$data];
+        $present = [];
+        foreach ($rows as $row) {
+            if (is_array($row) && ! array_is_list($row)) {
+                $present = [...$present, ...array_keys($row)];
+            }
         }
+        $result = $fields === [] ? $data : (is_array($data) && array_is_list($data) ? array_map($narrow, $data) : $narrow($data));
 
         return self::structured([
             'operation' => $operation->id,
-            'result' => (object) $narrowed,
+            'result' => $result,
             'fields' => $fields === [] ? null : $fields,
-            'missing_fields' => array_values(array_diff($fields, array_keys($structured))),
+            'missing_fields' => array_values(array_diff($fields, $present)),
         ]);
     }
 
