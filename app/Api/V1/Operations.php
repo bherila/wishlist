@@ -120,7 +120,7 @@ final class Operations
 
             self::op('lists.list', 'List lists', 'Your own lists (mine) and the lists shared with you (shared). Your own lists never show claim data.',
                 Effect::Read, new Requirement(['lists:read']), 'GET', '/lists', [ListHandler::class, 'index'], $empty,
-                self::data(Schema::object(['mine' => Schema::list($summary, 200), 'shared' => Schema::list($summary, 200)], ['mine', 'shared']))),
+                self::data(Schema::object(['mine' => Schema::list($summary, 500), 'shared' => Schema::list($summary, 500)], ['mine', 'shared']))),
             self::op('lists.get', 'Get list', 'One list with its items, as your role on it (role) lets you see it.',
                 Effect::Read, new Requirement(['lists:read']), 'GET', '/lists/{list}', [ListHandler::class, 'show'],
                 Schema::object(['list' => $listId], ['list']), self::data($detail)),
@@ -145,7 +145,7 @@ final class Operations
                 Schema::object(['item' => $itemId], ['item']), $none),
             self::op('items.reorder', 'Reorder items', 'Set the order of a list\'s items: every item id, first to last.',
                 Effect::LocalWrite, new Requirement(['lists:write']), 'POST', '/lists/{list}/items/reorder', [ItemHandler::class, 'reorder'],
-                Schema::object(['list' => $listId, 'item_ids' => Schema::list($itemId, 500)], ['list', 'item_ids']), $none, idempotent: true),
+                Schema::object(['list' => $listId, 'item_ids' => Schema::list($itemId, 2000)], ['list', 'item_ids']), $none, idempotent: true),
             self::op('items.follow', 'Follow item', 'Get emails and pushes for new messages on an item.',
                 Effect::LocalWrite, new Requirement(['notifications:write']), 'POST', '/items/{item}/follow', [ItemHandler::class, 'follow'],
                 Schema::object(['item' => $itemId], ['item']), $none, idempotent: true),
@@ -171,7 +171,7 @@ final class Operations
 
             self::op('members.list', 'List members', 'Who is on a list you own, with their invitation status.',
                 Effect::Read, new Requirement(['members:read']), 'GET', '/lists/{list}/members', [MemberHandler::class, 'index'],
-                Schema::object(['list' => $listId], ['list']), self::data(Schema::list($member, 200))),
+                Schema::object(['list' => $listId], ['list']), self::data(Schema::list($member, 1000))),
             self::op('members.invite', 'Invite people', 'Invite people to a list you own by email. Each gets an invitation email.',
                 Effect::ExternalWrite, new Requirement(['members:write']), 'POST', '/lists/{list}/members', [MemberHandler::class, 'store'],
                 Schema::object(['list' => $listId, 'emails' => Schema::list(Schema::string(254, min: 3), 20), 'note' => Schema::string(1000, nullable: true)], ['list', 'emails']),
@@ -277,6 +277,9 @@ final class Operations
         return Schema::object(['data' => $data], ['data']);
     }
 
+    // Every list bound below is the domain projection's own query limit
+    // (App\Domain\Lists\Projections), so a full result never fails its contract.
+
     /** @return array<string, mixed> */
     private static function personSchema(): array
     {
@@ -298,7 +301,7 @@ final class Operations
             'description' => Schema::string(2000, nullable: true),
             'linked_url' => Schema::string(2048, nullable: true),
             'archived_at' => Schema::dateTime(nullable: true),
-            'owners' => Schema::list(self::personSchema(), 10, 'The owner-side people: two for a wedding registry.'),
+            'owners' => Schema::list(self::personSchema(), 100, 'The owner-side people: two for a wedding registry.'),
             'item_count' => Schema::integer(),
             'member_count' => Schema::integer('Shared with this many people.'),
             'role' => Schema::enum(['owner', 'guest'], 'Your role on the list. Only a guest\'s view has claim data.'),
@@ -325,7 +328,7 @@ final class Operations
     {
         return Schema::object([
             ...self::listFields(),
-            'items' => Schema::list(self::itemSchema(), 1000),
+            'items' => Schema::list(self::itemSchema(), 2000),
             'member_id' => ['type' => ['integer', 'string', 'null'], 'maxLength' => 26, 'description' => 'Your member row on the list.'],
             'pending_member_count' => Schema::integer('Owners only: members who have not opened their invitation.'),
             'available_count' => Schema::integer('Guests only: units still available across all items.'),
@@ -355,7 +358,7 @@ final class Operations
                 'quantity' => Schema::integer(min: 1),
                 'created_at' => Schema::dateTime(),
                 'mine' => Schema::boolean(),
-            ], ['user', 'quantity', 'created_at', 'mine']), 100, 'Guests only.'),
+            ], ['user', 'quantity', 'created_at', 'mine']), 1000, 'Guests only.'),
             'claimed_quantity' => Schema::integer('Guests only: units claimed by anyone.'),
             'available' => Schema::integer('Guests only: quantity minus every claim.'),
             'following' => Schema::boolean('Guests only: you get its new messages.'),
@@ -394,7 +397,7 @@ final class Operations
             'role' => $fields['role'],
             'list' => Schema::object(['id' => $fields['id'], 'title' => $fields['title'], 'owners' => $fields['owners']], ['id', 'title', 'owners']),
             'item' => $item,
-            'messages' => Schema::list($message, 500),
+            'messages' => Schema::list($message, 1000),
             'following' => Schema::boolean('Guests only: you get its new messages.'),
             'muted' => Schema::boolean('You muted its emails and pushes.'),
         ], ['role', 'list', 'item', 'messages', 'muted']);
