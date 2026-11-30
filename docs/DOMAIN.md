@@ -117,6 +117,9 @@ Both the list and the card share `ListBase`:
 - `pending_signup`: no account yet.
 - `invited`: bound to an account but not opened yet.
 - `joined`: has opened the list.
+- `retrying` (owners only): `pending_signup`, and the identity provider was unavailable or busy, so the queue is still trying to create the sign-up invitation. Guests see `pending_signup`.
+
+The invite dialog shows each status with Resend and Remove. For a pending sign-up it also reads `GET /lists/{list}/members/{member}/invitation` (session only, not an API operation) for the delivery state, and offers **Copy sign-up link** only when that route returned the link, which it does for the owner whose request produced it and no one else.
 
 `email` is shown to owners, and to each member for their own row. For other viewers it is null.
 

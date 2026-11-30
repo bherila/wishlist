@@ -3,6 +3,7 @@
 namespace Tests\Feature\Lists;
 
 use App\Domain\Lists\Actions\InviteMember;
+use App\Domain\Lists\Actions\ListMembers;
 use App\Domain\Lists\Actions\RemoveMember;
 use App\Domain\Lists\Actions\ResendInvitation;
 use App\Domain\Lists\Events\MemberRemoved;
@@ -110,6 +111,10 @@ final class InvitationDeliveryTest extends WiringTestCase
         $this->assertNull($row->provider_invitation_link);
         $this->actingAs($this->owner)->getJson('/lists/'.$this->list->id.'/members/'.$row->id.'/invitation')
             ->assertJson(['delivery' => 'retrying', 'retryable' => true, 'link' => null]);
+        // members.list says so to owners; a guest sees only that the person has no account yet.
+        $statusFor = fn ($viewer): ?string => collect(app(ListMembers::class)->handle($viewer, $this->list))->firstWhere('id', $row->id)['status'] ?? null;
+        $this->assertSame('retrying', $statusFor($this->coOwner));
+        $this->assertSame('pending_signup', $statusFor($this->guest));
 
         app(ResendInvitation::class)->handle($this->owner, $row);
 

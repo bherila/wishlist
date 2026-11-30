@@ -2,6 +2,7 @@
 
 namespace App\Domain\Lists\Projections;
 
+use App\Domain\Lists\Invitations\ProviderInvitationStatus;
 use App\Domain\Lists\ListViewer;
 use App\Domain\Lists\MemberRole;
 use App\Domain\Lists\MessageAudience;
@@ -134,10 +135,22 @@ class OwnerProjection implements ListProjection
             'name' => $member->user?->name,
             'email' => $this->viewer->isOwner() || $member->user_id === $this->viewer->user->id ? $member->email : null,
             'role' => $member->role->value,
-            'status' => $member->status(),
+            'status' => $this->memberStatus($member),
             'invited_at' => $member->invited_at?->toJSON(),
             'joined_at' => $member->joined_at?->toJSON(),
         ];
+    }
+
+    /**
+     * The member's status; owners also see `retrying` for a pending invitation the identity
+     * provider has not taken yet (it was unavailable or busy, and the queue tries again).
+     */
+    private function memberStatus(ListMember $member): string
+    {
+        $status = $member->status();
+
+        return $status === 'pending_signup' && $this->viewer->isOwner()
+            && $member->provider_invitation_status === ProviderInvitationStatus::Retrying ? 'retrying' : $status;
     }
 
     /**
