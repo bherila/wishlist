@@ -31,6 +31,31 @@ final class Operations
 {
     public const string ROUTE_PREFIX = 'api.v1.';
 
+    /**
+     * Operations that share a budget with another surface: the same limiter the push
+     * layer's session routes use, or the invitation budget (each sends email).
+     */
+    public const array SHARED_LIMITERS = [
+        'members.invite' => 'api-invites',
+        'members.resend' => 'api-invites',
+        'push.subscriptions.create' => 'push-subscriptions',
+        'push.subscriptions.delete' => 'push-subscriptions',
+        'notifications.preferences.update' => 'notification-preferences',
+    ];
+
+    /**
+     * The limiter of an operation's own bucket, beyond the per-caller `api` limiter:
+     * every write gets one, counted for REST and MCP calls alike. Null for a read.
+     */
+    public static function limiter(Operation $operation): ?string
+    {
+        if (isset(self::SHARED_LIMITERS[$operation->id])) {
+            return self::SHARED_LIMITERS[$operation->id];
+        }
+
+        return $operation->effect->readOnly() ? null : 'api.'.$operation->id;
+    }
+
     /** @var list<Operation>|null */
     private static ?array $definitions = null;
 

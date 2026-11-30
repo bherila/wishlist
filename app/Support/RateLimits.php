@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use App\Api\V1\Auth\InternalApiDispatch;
+use App\Api\V1\Operations;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
@@ -36,6 +37,9 @@ final class RateLimits
     /** Operations that email someone (invite, resend), per caller. */
     public const API_INVITES_PER_HOUR = 30;
 
+    /** One API write operation, per caller. */
+    public const API_WRITE_PER_MINUTE = 60;
+
     public const MCP_PER_MINUTE = 120;
 
     public const OPENAPI_PER_MINUTE = 60;
@@ -49,6 +53,13 @@ final class RateLimits
         RateLimiter::for('api', fn (Request $request): Limit => app(InternalApiDispatch::class)->principal() !== null
             ? Limit::none()
             : Limit::perMinute(self::API_PER_MINUTE)->by(self::actor($request)));
+        // Each API write's own bucket (Operations::limiter()); MCP tool calls count too.
+        foreach (Operations::definitions() as $operation) {
+            $limiter = Operations::limiter($operation);
+            if ($limiter !== null && ! isset(Operations::SHARED_LIMITERS[$operation->id])) {
+                RateLimiter::for($limiter, fn (Request $request): Limit => Limit::perMinute(self::API_WRITE_PER_MINUTE)->by(self::actor($request)));
+            }
+        }
         RateLimiter::for('api-invites', fn (Request $request): Limit => Limit::perHour(self::API_INVITES_PER_HOUR)->by(self::actor($request)));
         RateLimiter::for('mcp', fn (Request $request): Limit => Limit::perMinute(self::MCP_PER_MINUTE)->by(self::actor($request)));
         RateLimiter::for('openapi', fn (Request $request): Limit => Limit::perMinute(self::OPENAPI_PER_MINUTE)->by('ip:'.$request->ip()));

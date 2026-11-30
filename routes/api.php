@@ -30,8 +30,9 @@ Route::prefix('v1')
     ->group(static function (): void {
         foreach (Operations::definitions() as $operation) {
             $route = Route::operation($operation->id, Operations::action($operation));
-            if (in_array($operation->id, ['members.invite', 'members.resend'], true)) {
-                $route->middleware('throttle:api-invites');
+            $limiter = Operations::limiter($operation);
+            if ($limiter !== null) {
+                $route->middleware('throttle:'.$limiter);
             }
         }
 

@@ -12,6 +12,7 @@ use Bherila\McpLaravelBridge\Capabilities\OperationRegistry;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Routing\Route;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Route as RouteFacade;
 use Illuminate\Testing\TestResponse;
 use Laravel\Passport\Passport;
@@ -105,6 +106,29 @@ final class AgentApiTest extends TestCase
         $registered = array_map(static fn ($operation): string => $normalize((string) $operation->rest?->path), app(OperationRegistry::class)->all());
         foreach (array_unique($matches[1]) as $path) {
             $this->assertContains($normalize($path), $registered, "The UI calls /api/v1{$path}, which no operation serves.");
+        }
+    }
+
+    #[Test]
+    public function every_write_has_its_own_bucket_and_shares_the_web_routes_budget(): void
+    {
+        $routes = collect(RouteFacade::getRoutes()->getRoutes())->keyBy(static fn (Route $route): string => (string) $route->getName());
+        $throttles = static fn (Route $route): array => array_values(array_filter($route->gatherMiddleware(), static fn (mixed $m): bool => is_string($m) && str_starts_with($m, 'throttle:')));
+
+        foreach (app(OperationRegistry::class)->all() as $operation) {
+            $api = $routes->get(Operations::ROUTE_PREFIX.$operation->id);
+            $this->assertInstanceOf(Route::class, $api);
+            if (! $operation->effect->readOnly()) {
+                $this->assertContains('throttle:'.Operations::limiter($operation), $throttles($api), "{$operation->id} has a bucket of its own");
+                $this->assertNotNull(RateLimiter::limiter((string) Operations::limiter($operation)), "{$operation->id}'s limiter is registered");
+            }
+            // A session route serving the same operation (named after it) keeps its budget here.
+            $web = $routes->get($operation->id);
+            if ($web instanceof Route) {
+                foreach ($throttles($web) as $throttle) {
+                    $this->assertContains($throttle, $throttles($api), "{$operation->id} over /api/v1 keeps the web route's {$throttle}");
+                }
+            }
         }
     }
 
