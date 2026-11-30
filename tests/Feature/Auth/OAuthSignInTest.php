@@ -2,7 +2,10 @@
 
 namespace Tests\Feature\Auth;
 
+use App\Domain\Lists\ListViewer;
+use App\Models\ListMember;
 use App\Models\User;
+use App\Models\WishList;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
@@ -80,6 +83,32 @@ final class OAuthSignInTest extends TestCase
         $user = User::query()->where('oauth_provider', self::PROVIDER)->where('oauth_subject', 'subject-1')->sole();
         $this->assertAuthenticatedAs($user);
         $this->assertSame('new@example.test', $user->email);
+    }
+
+    public function test_first_sign_in_applies_pending_list_invitations_for_the_verified_address(): void
+    {
+        $list = WishList::factory()->create();
+        $pending = ListMember::factory()->create(['list_id' => $list->id, 'email' => 'invited@example.test']);
+        $other = ListMember::factory()->create(['email' => 'someone-else@example.test']);
+        $this->fakeProvider('subject-7', 'Invited Person', 'Invited@Example.test');
+
+        $this->returnFromProvider()->assertRedirect('/');
+
+        $user = User::query()->where('oauth_subject', 'subject-7')->sole();
+        $this->assertSame($user->id, $pending->fresh()?->user_id);
+        $this->assertNotNull($pending->fresh()?->joined_at);
+        $this->assertNull($other->fresh()?->user_id);
+        $this->assertTrue(ListViewer::for($user, $list)->isGuest());
+    }
+
+    public function test_an_absent_verification_claim_applies_no_invitation(): void
+    {
+        $pending = ListMember::factory()->create(['email' => 'unclaimed@example.test']);
+        $this->fakeProvider('subject-8', 'Maybe Person', 'unclaimed@example.test', verified: null);
+
+        $this->returnFromProvider();
+
+        $this->assertNull($pending->fresh()?->user_id);
     }
 
     public function test_a_returning_person_is_found_by_subject_even_after_changing_address(): void
