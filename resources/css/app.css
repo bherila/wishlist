@@ -11,6 +11,8 @@
 @source '../../storage/framework/views/*.php';
 @source '../**/*.blade.php';
 @source '../**/*.js';
+@source '../**/*.tsx';
+@source '../**/*.ts';
 
 /* Define semantic color tokens used across the app */
 @theme {
@@ -39,67 +41,86 @@
   --color-card-foreground: hsl(var(--card-foreground));
   --color-popover: hsl(var(--popover));
   --color-popover-foreground: hsl(var(--popover-foreground));
+  /* Wishlist accents: a soft blue for notices, an orange tint for "you claimed" */
+  --color-info: hsl(var(--info));
+  --color-info-foreground: hsl(var(--info-foreground));
+  --color-claimed: hsl(var(--claimed));
+  --color-claimed-foreground: hsl(var(--claimed-foreground));
+  --color-claimed-border: hsl(var(--claimed-border));
+  --color-success: hsl(var(--success));
+  --color-success-foreground: hsl(var(--success-foreground));
+  --color-inverse: hsl(var(--inverse));
+  --color-inverse-foreground: hsl(var(--inverse-foreground));
 }
 
 /* Light/Dark color values */
 :root {
-  /* Nearly white background, nearly black text */
-  --background: 0 0% 99%;
-  --foreground: 0 0% 10%;
-  /* Navbar is slightly darker than background in light mode */
-  --navbar: 0 0% 95%;
+  /* Warm off-white page, white cards, near-black ink */
+  --background: 45 17% 95%;
+  --foreground: 255 8% 12%;
+  --navbar: 0 0% 100%;
 
-  /* shadcn base light palette */
-  --primary: 240 5.9% 10%;
-  --primary-foreground: 0 0% 98%;
-  --secondary: 240 4.8% 95.9%;
-  --secondary-foreground: 240 5.9% 10%;
-  --muted: 240 4.8% 95.9%;
-  --muted-foreground: 240 3.8% 46.1%;
-  --destructive: 0 84.2% 60.2%;
+  --primary: 231 61% 48%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 45 12% 93%;
+  --secondary-foreground: 255 8% 12%;
+  --muted: 45 12% 93%;
+  --muted-foreground: 250 5% 38%;
+  --destructive: 0 72% 46%;
   --destructive-foreground: 0 0% 98%;
-  --border: 240 5.9% 90%;
-  --input: 240 5.9% 90%;
-  --ring: 240 5% 64.9%;
-  --accent: 240 4.8% 95.9%;
-  --accent-foreground: 240 5.9% 10%;
+  --border: 45 10% 87%;
+  --input: 43 9% 76%;
+  --ring: 231 61% 48%;
+  --accent: 45 12% 93%;
+  --accent-foreground: 255 8% 12%;
   --card: 0 0% 100%;
-  --card-foreground: 240 10% 3.9%;
+  --card-foreground: 255 8% 12%;
   --popover: 0 0% 100%;
-  --popover-foreground: 240 10% 3.9%;
-  /* softer border colors for tables */
-  --border: 0 0% 80%; /* #ccc equivalent */
-  --color-border: #ccc;
+  --popover-foreground: 255 8% 12%;
+
+  --info: 229 77% 95%;
+  --info-foreground: 232 64% 34%;
+  --claimed: 27 82% 95%;
+  --claimed-foreground: 24 89% 35%;
+  --claimed-border: 28 70% 80%;
+  --success: 153 38% 92%;
+  --success-foreground: 160 51% 24%;
+  --inverse: 255 8% 12%;
+  --inverse-foreground: 0 0% 100%;
 }
 
 .dark {
-  /* Almost black background, almost white text */
-  --background: 0 0% 6%;
-  --foreground: 0 0% 96%;
-  /* Navbar is slightly lighter than background in dark mode */
-  --navbar: 0 0% 10%;
+  --background: 250 12% 8%;
+  --foreground: 255 14% 95%;
+  --navbar: 250 9% 13%;
 
-  /* shadcn base dark palette */
-  --primary: 0 0% 98%;
-  --primary-foreground: 240 5.9% 10%;
-  --secondary: 240 3.7% 15.9%;
-  --secondary-foreground: 0 0% 98%;
-  --muted: 240 3.7% 15.9%;
-  --muted-foreground: 240 5% 64.9%;
-  --destructive: 0 72.2% 50.6%;
+  --primary: 230 100% 78%;
+  --primary-foreground: 232 55% 12%;
+  --secondary: 250 7% 18%;
+  --secondary-foreground: 255 14% 95%;
+  --muted: 250 7% 18%;
+  --muted-foreground: 250 6% 68%;
+  --destructive: 0 72% 62%;
   --destructive-foreground: 0 0% 98%;
-  --border: 240 3.7% 15.9%;
-  --input: 240 3.7% 15.9%;
-  --ring: 240 4.9% 83.9%;
-  --accent: 240 3.7% 15.9%;
-  --accent-foreground: 0 0% 98%;
-  --card: 240 10% 3.9%;
-  --card-foreground: 0 0% 98%;
-  --popover: 240 10% 3.9%;
-  --popover-foreground: 0 0% 98%;
-  /* softer border colors for tables */
-  --border: 0 0% 20%; /* #333 equivalent */
-  --color-border: #333;
+  --border: 250 7% 19%;
+  --input: 250 6% 28%;
+  --ring: 230 100% 78%;
+  --accent: 250 7% 18%;
+  --accent-foreground: 255 14% 95%;
+  --card: 250 9% 13%;
+  --card-foreground: 255 14% 95%;
+  --popover: 250 9% 13%;
+  --popover-foreground: 255 14% 95%;
+
+  --info: 232 35% 18%;
+  --info-foreground: 230 100% 88%;
+  --claimed: 25 49% 15%;
+  --claimed-foreground: 25 100% 74%;
+  --claimed-border: 25 58% 30%;
+  --success: 158 42% 17%;
+  --success-foreground: 155 55% 80%;
+  --inverse: 255 14% 95%;
+  --inverse-foreground: 255 8% 12%;
 }
 
 /* Apply globally so individual pages/components don't repeat classes */
@@ -109,6 +130,7 @@
   }
   .site-header {
     @apply bg-navbar;
+    padding-top: env(safe-area-inset-top);
   }
   
   /* Default paragraph color (theme-aware, shadcn-compatible) */
@@ -129,4 +151,16 @@
   td {
     border-color: var(--color-border);
   }
+}
+
+/* Installed PWA (standalone): keep content clear of the notch and the home indicator. */
+@utility pb-safe {
+  padding-bottom: max(1rem, env(safe-area-inset-bottom));
+}
+@utility px-safe {
+  padding-left: max(1rem, env(safe-area-inset-left));
+  padding-right: max(1rem, env(safe-area-inset-right));
+}
+@utility bottom-safe {
+  bottom: max(1rem, env(safe-area-inset-bottom));
 }
