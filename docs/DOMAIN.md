@@ -193,7 +193,17 @@ Surfaces are discovered, not listed by hand. `tests/Support/OwnerSurfaces/Source
 - every domain Action;
 - every `ListProjection` method;
 - every Mailable;
-- every Notification.
+- every Notification;
+- every push payload (`App\Push\PushPayload`), event listener (`app/Listeners`) and queued job
+  (`app/Jobs`). Their probes replay the census list's messages, invitations and new items with
+  mail faked and a push device for everyone, and scan only what reached the owners
+  (`tests/Support/OwnerSurfaces/OwnerInbox.php`).
+
+`tests/Feature/Privacy/OwnerNotificationFlowTest.php` runs the whole path through the queue:
+owners who follow every item with every notification on, while guests claim, put back, post in
+the family-only lane on the web and by email reply, and the owner edits and deletes claimed
+items. The owners' mailbox and push devices must stay empty, and a later question to the owner
+must reach them carrying none of it.
 
 Every discovered key must be classified in `tests/Support/OwnerSurfaces/Registrations/` as one of:
 

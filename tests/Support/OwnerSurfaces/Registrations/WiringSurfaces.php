@@ -2,19 +2,30 @@
 
 namespace Tests\Support\OwnerSurfaces\Registrations;
 
+use App\Domain\Lists\Actions\CreateItem;
+use App\Domain\Lists\Events\InvitationRequested;
+use App\Domain\Lists\Events\MessagePosted;
 use App\Domain\Lists\Invitations\ProviderInvitationStatus;
 use App\Domain\Lists\Mail\ListThreads;
+use App\Domain\Lists\Push\InvitationPush;
+use App\Domain\Lists\Push\NewItemsPush;
+use App\Listeners\Lists\SendInvitation;
+use App\Listeners\Lists\SendMessageNotifications;
 use App\Mail\Data\HeldReplyData;
 use App\Mail\Data\NewItemsData;
 use App\Mail\HeldReplyMail;
 use App\Mail\NewItemsMail;
 use App\Models\InboundEmail;
+use App\Models\ItemMessage;
+use App\Models\ListMember;
+use App\Models\NotificationPreference;
 use App\Support\InboundMail\InboundMessage;
 use App\Support\InboundMail\InboundPipeline;
 use App\Support\InboundMail\ReplyAddress;
 use App\Support\Mail\Audience;
 use Illuminate\Support\Facades\URL;
 use Tests\Support\OwnerSurfaces\CensusFixture as F;
+use Tests\Support\OwnerSurfaces\OwnerInbox;
 use Tests\Support\OwnerSurfaces\OwnerSurface;
 use Tests\Support\OwnerSurfaces\SurfaceRegistrations;
 use Tests\TestCase;
@@ -22,6 +33,12 @@ use Tests\TestCase;
 /**
  * The integration layer: links people follow from emails, the mail and push the domain events
  * send, each run for an owner of the census list.
+ *
+ * Listener, job and push probes replay the census list's events with mail faked and a push
+ * device for everyone, and return only what reached the owners (OwnerInbox). The replayed
+ * messages include the guests-lane sentinel and the claimer notice, so a listener that leaks
+ * either to an owner fails here; the "Ask the owner" question is the canary that proves the
+ * owner was reachable at all.
  */
 final class WiringSurfaces implements SurfaceRegistrations
 {
@@ -63,7 +80,66 @@ final class WiringSurfaces implements SurfaceRegistrations
 
                 return $t->actingAs($f->owner)->getJson('/lists/'.$f->list->id.'/members/'.$f->pendingMember->id.'/invitation');
             }, ['pending_signup', 'census-link']),
+
+            'listener:App\Listeners\Lists\SendMessageNotifications' => OwnerSurface::probe(fn (F $f) => self::replayMessages($f), [F::CANARY_QUESTION]),
+            'push:App\Domain\Lists\Push\MessagePush' => OwnerSurface::probe(fn (F $f) => self::replayMessages($f)['push'], [F::CANARY_QUESTION]),
+            'listener:App\Listeners\Lists\SendInvitation' => OwnerSurface::probe(fn (F $f) => self::inviteCoOwner($f), ['Census list', 'Help me run this one.']),
+            'push:App\Domain\Lists\Push\InvitationPush' => OwnerSurface::probe(fn (F $f) => [
+                (new InvitationPush($f->list, $f->owner))->toPushMessage()->toPayload(),
+                self::inviteCoOwner($f)['push'],
+            ], ['Census list']),
+            'listener:App\Listeners\Lists\QueueNewItemsAnnouncement' => OwnerSurface::probe(fn (F $f) => self::addItem($f)),
+            'job:App\Jobs\AnnounceNewItems' => OwnerSurface::probe(fn (F $f) => self::addItem($f)),
+            'push:App\Domain\Lists\Push\NewItemsPush' => OwnerSurface::probe(fn (F $f) => [
+                (new NewItemsPush($f->list, [$f->claimedItem, $f->partialItem]))->toPushMessage()->toPayload(),
+                self::addItem($f)['push'],
+            ], [F::CANARY_ITEM]),
+            'listener:App\Listeners\Lists\RevokeRemovedMemberReplyTokens' => OwnerSurface::exempt('Revokes a removed member\'s reply tokens; sends and returns nothing.'),
+            'listener:App\Listeners\Lists\RevokeProviderInvitation' => OwnerSurface::exempt('Revokes a pending invitation at the identity provider and drops the stored link; sends and returns nothing.'),
+            'listener:App\Listeners\UpdateLastLoginDate' => OwnerSurface::exempt('Stamps the signed-in user\'s own last_login_at; sends nothing.'),
+            'job:App\Jobs\DeliverPush' => OwnerSurface::exempt('Delivers one payload, already built and audience-checked by a push:* surface probed here, to one device.'),
         ];
+    }
+
+    /**
+     * Every message on the census list notified again: the guests-lane sentinel, the claimer
+     * notice, the question to the owner and the owner's answer.
+     *
+     * @return array{mail: list<string>, push: list<array<string, mixed>>}
+     */
+    private static function replayMessages(F $f): array
+    {
+        return OwnerInbox::capture($f, function () use ($f): void {
+            $messages = ItemMessage::query()->whereIn('item_id', $f->list->items()->withTrashed()->pluck('id'))->orderBy('id')->get();
+            foreach ($messages as $message) {
+                app(SendMessageNotifications::class)->handle(new MessagePosted($message));
+            }
+        });
+    }
+
+    /** @return array{mail: list<string>, push: list<array<string, mixed>>} */
+    private static function inviteCoOwner(F $f): array
+    {
+        return OwnerInbox::capture($f, function () use ($f): void {
+            $member = ListMember::query()->where('list_id', $f->list->id)->where('user_id', $f->coOwner->id)->sole();
+            $member->forceFill(['joined_at' => null])->save();
+            app(SendInvitation::class)->handle(new InvitationRequested($member, $f->list, $f->owner, false, 'Help me run this one.'));
+        });
+    }
+
+    /**
+     * Owners who switched on every new-item notification add an item: they hear nothing.
+     *
+     * @return array{mail: list<string>, push: list<array<string, mixed>>}
+     */
+    private static function addItem(F $f): array
+    {
+        return OwnerInbox::capture($f, function () use ($f): void {
+            foreach ([$f->owner, $f->coOwner] as $owner) {
+                NotificationPreference::forUser($owner)->forceFill(['new_items_email' => true, 'new_items_push' => true])->save();
+            }
+            app(CreateItem::class)->handle($f->owner, $f->list, ['name' => 'Census kettle']);
+        });
     }
 
     private static function unsubscribeUrl(F $f): string
