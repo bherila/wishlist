@@ -6,9 +6,18 @@ use App\Http\Controllers\PushSubscriptionController;
 use App\Http\Middleware\RequireConfiguredSignIn;
 use Illuminate\Support\Facades\Route;
 
-// Home page
-Route::get('/', function () {
-    return view('welcome');
+// Home page: the dashboard when signed in, the landing page otherwise.
+Route::get('/', fn () => auth()->check() ? view('lists.dashboard') : view('welcome'))->name('home');
+
+// Page shells for the web UI. They carry no list data: each screen loads it from /api/v1,
+// where ListViewer decides what the viewer may see (and answers 404 for no access).
+Route::middleware('auth')->group(function (): void {
+    Route::get('/lists/{list}', fn (string $list) => view('lists.show', ['listId' => $list]))
+        ->where('list', '[0-9A-Za-z]{26}')
+        ->name('lists.show');
+    Route::get('/lists/{list}/items/{item}', fn (string $list, string $item) => view('lists.item', ['listId' => $list, 'itemId' => $item]))
+        ->where(['list' => '[0-9A-Za-z]{26}', 'item' => '[0-9A-Za-z]{26}'])
+        ->name('lists.items.show');
 });
 
 // Sign-in through the identity provider. The routes answer 404 until the application has a
