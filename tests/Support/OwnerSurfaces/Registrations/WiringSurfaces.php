@@ -6,9 +6,12 @@ use App\Domain\Lists\Actions\CreateItem;
 use App\Domain\Lists\Events\InvitationRequested;
 use App\Domain\Lists\Events\MessagePosted;
 use App\Domain\Lists\Invitations\ProviderInvitationStatus;
+use App\Domain\Lists\ListViewer;
 use App\Domain\Lists\Mail\ListThreads;
+use App\Domain\Lists\Push\EventReminderPush;
 use App\Domain\Lists\Push\InvitationPush;
 use App\Domain\Lists\Push\NewItemsPush;
+use App\Jobs\SendEventReminders;
 use App\Listeners\Lists\SendInvitation;
 use App\Listeners\Lists\SendMessageNotifications;
 use App\Mail\Data\HeldReplyData;
@@ -19,6 +22,7 @@ use App\Models\InboundEmail;
 use App\Models\ItemMessage;
 use App\Models\ListMember;
 use App\Models\NotificationPreference;
+use App\Models\WishList;
 use App\Support\InboundMail\InboundMessage;
 use App\Support\InboundMail\InboundPipeline;
 use App\Support\InboundMail\ReplyAddress;
@@ -94,6 +98,14 @@ final class WiringSurfaces implements SurfaceRegistrations
                 (new NewItemsPush($f->list, [$f->claimedItem, $f->partialItem]))->toPushMessage()->toPayload(),
                 self::addItem($f)['push'],
             ], [F::CANARY_ITEM]),
+            // The week-before reminder: an owner's copy of the mail and push has list fields only,
+            // and the daily job, with every owner's reminders on, sends owners nothing at all.
+            'mail:App\Mail\EventReminderMail' => OwnerSurface::probe(fn (F $f) => SendEventReminders::mailFor(ListViewer::for($f->owner, self::weekOut($f))), ['Census list']),
+            'push:App\Domain\Lists\Push\EventReminderPush' => OwnerSurface::probe(fn (F $f) => [
+                (new EventReminderPush(ListViewer::for($f->coOwner, self::weekOut($f))))->toPushMessage()->toPayload(),
+                self::remind($f)['push'],
+            ], ['Census list']),
+            'job:App\Jobs\SendEventReminders' => OwnerSurface::probe(fn (F $f) => self::remind($f)),
             'listener:App\Listeners\Lists\RevokeRemovedMemberReplyTokens' => OwnerSurface::exempt('Revokes a removed member\'s reply tokens; sends and returns nothing.'),
             'listener:App\Listeners\Lists\RevokeProviderInvitation' => OwnerSurface::exempt('Revokes a pending invitation at the identity provider and drops the stored link; sends and returns nothing.'),
             'listener:App\Listeners\UpdateLastLoginDate' => OwnerSurface::exempt('Stamps the signed-in user\'s own last_login_at; sends nothing.'),
@@ -139,6 +151,31 @@ final class WiringSurfaces implements SurfaceRegistrations
                 NotificationPreference::forUser($owner)->forceFill(['new_items_email' => true, 'new_items_push' => true])->save();
             }
             app(CreateItem::class)->handle($f->owner, $f->list, ['name' => 'Census kettle']);
+        });
+    }
+
+    /** The census list, dated a week from today. */
+    private static function weekOut(F $f): WishList
+    {
+        $f->list->forceFill(['event_date' => today()->addDays(SendEventReminders::DAYS_AHEAD)])->save();
+
+        return $f->list->refresh();
+    }
+
+    /**
+     * The daily reminder run for the census list, with every owner's reminders on.
+     *
+     * @return array{mail: list<string>, push: list<array<string, mixed>>}
+     */
+    private static function remind(F $f): array
+    {
+        self::weekOut($f);
+
+        return OwnerInbox::capture($f, function () use ($f): void {
+            foreach ([$f->owner, $f->coOwner] as $owner) {
+                NotificationPreference::forUser($owner)->forceFill(['reminders_email' => true, 'reminders_push' => true])->save();
+            }
+            app()->call([new SendEventReminders, 'handle']);
         });
     }
 

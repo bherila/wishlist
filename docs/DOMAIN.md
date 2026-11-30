@@ -180,6 +180,15 @@ The listeners are in `app/Listeners/Lists`, registered by event discovery
 | `ItemClaimed`, `ItemReleased` | none | A claim notifies nobody: never an owner, and not co-guests either (they see it on the list). |
 | `ItemChangedAfterClaim` | none | The notice is a message and goes out once, through `MessagePosted`. |
 
+**The week-before reminder** is scheduled, not an event: `lists:send-reminders` runs
+`App\Jobs\SendEventReminders` daily (16:00 UTC). For each open list whose `event_date` is seven
+days out, each joined guest whose account can sign in gets one `EventReminderMail` and/or one
+`EventReminderPush`, per their `reminders` email and push switches. Only a guest's copy says
+"2 of 3 still available": both read the list through the recipient's own projection, and an
+owner's copy (which the job never sends) has list fields only. Owners get nothing from it. A
+sent-marker per (list, guest, channel) holding the date makes it idempotent per date: a rerun or a
+retry after a failure reminds nobody twice, and a moved date gets its own reminder.
+
 Every listener respects `notification_preferences` per channel: the mail side checks the email
 switch, and `SendsPush` the push switch.
 

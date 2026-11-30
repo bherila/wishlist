@@ -11,3 +11,7 @@ Artisan::command('inspire', function () {
 // Reply-by-email (docs/MAIL.md): poll the inbound mailbox every minute, one run at a time.
 Schedule::command('inbound-mail:poll')->everyMinute()->withoutOverlapping(10);
 Schedule::command('inbound-mail:prune')->daily();
+
+// The week-before reminder (docs/DOMAIN.md): once a day, to guests of lists dated a week out.
+// Idempotent per (list, guest, date), so a rerun or an overlap reminds nobody twice.
+Schedule::command('lists:send-reminders')->dailyAt('16:00')->withoutOverlapping(60);

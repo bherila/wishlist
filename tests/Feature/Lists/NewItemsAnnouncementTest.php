@@ -8,12 +8,10 @@ use App\Mail\NewItemsMail;
 use App\Models\ListMember;
 use App\Models\NotificationPreference;
 use App\Push\SendsPush;
-use Illuminate\Contracts\Mail\Mailable;
-use Illuminate\Mail\MailManager;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Queue;
-use Illuminate\Support\Testing\Fakes\MailFake;
 use RuntimeException;
+use Tests\Support\FailOnceMailFake;
 use Tests\Support\RecordingPushTransport;
 
 /** ItemAdded → a delayed digest to guests who turned on "new items on shared lists". */
@@ -81,22 +79,8 @@ final class NewItemsAnnouncementTest extends WiringTestCase
         Queue::fake([AnnounceNewItems::class]);
         app(CreateItem::class)->handle($this->owner, $this->list, ['name' => 'Kettle']);
 
-        // The mailer fails on the second guest's digest, once: the first guest has had theirs.
-        $failing = new class(app(MailManager::class)) extends MailFake
-        {
-            public bool $failed = false;
-
-            public function queue($view, $queue = null)
-            {
-                if (! $this->failed && $view instanceof Mailable && $view->hasTo('gary@example.test')) {
-                    $this->failed = true;
-                    throw new RuntimeException('mail provider unavailable');
-                }
-
-                return parent::queue($view, $queue);
-            }
-        };
-        Mail::swap($failing);
+        // The mailer fails on the second guest's mail, once: the first guest has had theirs.
+        FailOnceMailFake::install('gary@example.test');
 
         try {
             (new AnnounceNewItems($this->list->id))->handle(app(SendsPush::class));
