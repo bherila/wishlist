@@ -130,4 +130,29 @@ final class MemberActionsTest extends DomainTestCase
         $this->assertSame('guest', app(ShowList::class)->handle($newcomer, $this->list)['role']);
         $this->assertSame(0, app(ApplyPendingInvitations::class)->handle($newcomer, 'newcomer@example.test'));
     }
+
+    public function test_a_pending_owner_invitation_does_not_count_as_another_owner(): void
+    {
+        Event::fake([MemberRemoved::class]);
+        $pendingOwner = ListMember::factory()->owner()->create(['list_id' => $this->list->id, 'email' => 'co-owner@example.test']);
+        $self = ListMember::query()->where('user_id', $this->owner->id)->sole();
+
+        try {
+            app(RemoveMember::class)->handle($this->owner, $self);
+            $this->fail('The last bound owner was removed while only a pending owner invite remained.');
+        } catch (ValidationException $e) {
+            $this->assertArrayHasKey('member', $e->errors());
+        }
+        $this->assertNull($self->fresh()?->removed_at);
+
+        // Withdrawing the pending owner invite leaves the bound owner, so it is allowed.
+        app(RemoveMember::class)->handle($this->owner, $pendingOwner);
+        $this->assertNotNull($pendingOwner->fresh()?->removed_at);
+
+        // With a second bound owner, either may step down.
+        $coOwner = User::factory()->create();
+        ListMember::factory()->forUser($coOwner)->owner()->create(['list_id' => $this->list->id]);
+        app(RemoveMember::class)->handle($this->owner, $self->fresh() ?? $self);
+        $this->assertNotNull($self->fresh()?->removed_at);
+    }
 }
