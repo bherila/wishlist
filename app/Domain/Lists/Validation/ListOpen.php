@@ -7,7 +7,7 @@ use Illuminate\Validation\ValidationException;
 
 final class ListOpen
 {
-    /** An archived list is read-only: no new items, edits or claims. */
+    /** An archived list is read-only: no new items, edits, deletes, reorders or claims. */
     public static function ensure(WishList $list): void
     {
         if ($list->isArchived()) {

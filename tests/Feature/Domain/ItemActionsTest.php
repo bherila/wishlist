@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Domain;
 
+use App\Domain\Lists\Actions\ArchiveList;
 use App\Domain\Lists\Actions\ClaimItem;
 use App\Domain\Lists\Actions\CreateItem;
 use App\Domain\Lists\Actions\DeleteItem;
@@ -129,5 +130,32 @@ final class ItemActionsTest extends DomainTestCase
 
         $this->expectException(ValidationException::class);
         app(ReorderItems::class)->handle($this->owner, $this->list, ['item_ids' => [$a->id]]);
+    }
+
+    public function test_an_archived_list_refuses_every_item_change(): void
+    {
+        $a = Item::factory()->create(['list_id' => $this->list->id, 'position' => 1, 'name' => 'Kept']);
+        $b = Item::factory()->create(['list_id' => $this->list->id, 'position' => 2]);
+        app(ArchiveList::class)->handle($this->owner, $this->list);
+        $list = $this->list->fresh() ?? $this->list;
+        $a = $a->fresh() ?? $a;
+
+        foreach ([
+            'create' => fn () => app(CreateItem::class)->handle($this->owner, $list, ['name' => 'Late']),
+            'update' => fn () => app(UpdateItem::class)->handle($this->owner, $a, ['name' => 'Changed']),
+            'delete' => fn () => app(DeleteItem::class)->handle($this->owner, $a),
+            'reorder' => fn () => app(ReorderItems::class)->handle($this->owner, $list, ['item_ids' => [$b->id, $a->id]]),
+        ] as $operation => $call) {
+            try {
+                $call();
+                $this->fail("An archived list accepted an item {$operation}.");
+            } catch (ValidationException $e) {
+                $this->assertArrayHasKey('list', $e->errors(), $operation);
+            }
+        }
+
+        $this->assertNotSoftDeleted($a);
+        $this->assertSame(['Kept', 1], [$a->fresh()?->name, $a->fresh()?->position]);
+        $this->assertSame(2, $b->fresh()?->position);
     }
 }
