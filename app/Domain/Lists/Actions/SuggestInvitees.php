@@ -18,9 +18,20 @@ final class SuggestInvitees
 {
     public const LIMIT = 8;
 
+    /** @return list<string> */
+    private function sharedTitles(User $actor, User $other): array
+    {
+        $mine = ListMember::query()->where('user_id', $actor->id)->whereNull('removed_at')->select('list_id');
+        $theirs = ListMember::query()->where('user_id', $other->id)->whereNull('removed_at')->select('list_id');
+
+        /** @var list<string> */
+        return WishList::query()->whereIn('id', $mine)->whereIn('id', $theirs)
+            ->orderByDesc('event_date')->limit(3)->pluck('title')->values()->all();
+    }
+
     /**
      * @param  array<string, mixed>  $input  query?
-     * @return array<int, array{user_id: int, name: string, email: string, shared_lists_count: int}>
+     * @return array<int, array{user_id: int, name: string, email: string, shared_list_count: int, shared_list_titles: list<string>}>
      */
     public function handle(User $actor, WishList $list, array $input = []): array
     {
@@ -64,7 +75,8 @@ final class SuggestInvitees
                 'user_id' => $user->id,
                 'name' => $user->name,
                 'email' => $user->email,
-                'shared_lists_count' => (int) $counts[$user->id],
+                'shared_list_count' => (int) $counts[$user->id],
+                'shared_list_titles' => $this->sharedTitles($actor, $user),
             ])
             ->values()
             ->all();

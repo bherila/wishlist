@@ -17,23 +17,37 @@ final class GuestProjection extends OwnerProjection
 {
     public function card(): array
     {
-        $items = $this->loadItems();
+        return parent::card() + $this->unitCounts();
+    }
+
+    public function list(): array
+    {
+        return parent::list() + $this->unitCounts();
+    }
+
+    protected function listExtras(): array
+    {
+        return ['member_id' => $this->viewer->member?->id];
+    }
+
+    /**
+     * Units across the list: still available, wanted in total, claimed by the viewer.
+     *
+     * @return array{available_count: int, total_quantity: int, my_claim_count: int}
+     */
+    private function unitCounts(): array
+    {
         $available = 0;
+        $total = 0;
         $mine = 0;
-        foreach ($items as $item) {
+        foreach ($this->loadItems() as $item) {
             $claims = $this->claimsOf($item);
-            if ($claims->sum('quantity') < $item->quantity) {
-                $available++;
-            }
-            if ($claims->contains('user_id', $this->viewer->user->id)) {
-                $mine++;
-            }
+            $total += $item->quantity;
+            $available += max(0, $item->quantity - (int) $claims->sum('quantity'));
+            $mine += (int) $claims->where('user_id', $this->viewer->user->id)->sum('quantity');
         }
 
-        return parent::card() + [
-            'available_item_count' => $available,
-            'my_claimed_item_count' => $mine,
-        ];
+        return ['available_count' => $available, 'total_quantity' => $total, 'my_claim_count' => $mine];
     }
 
     public function item(Item $item): array
@@ -47,7 +61,7 @@ final class GuestProjection extends OwnerProjection
 
         return parent::item($item) + [
             'claimed_quantity' => $claimed,
-            'available_quantity' => max(0, $item->quantity - $claimed),
+            'available' => max(0, $item->quantity - $claimed),
             'my_claim_quantity' => $myClaim->quantity ?? 0,
             'claims' => $claims->map(fn (Claim $claim): array => [
                 'user' => ['id' => $claim->user_id, 'name' => $claim->user->name],
@@ -55,10 +69,7 @@ final class GuestProjection extends OwnerProjection
                 'mine' => $claim->user_id === $this->viewer->user->id,
                 'created_at' => $claim->created_at->toJSON(),
             ])->values()->all(),
-            'messages_count' => [
-                MessageAudience::Guests->value => $this->countMessages($item, MessageAudience::Guests),
-                MessageAudience::Everyone->value => $this->countMessages($item, MessageAudience::Everyone),
-            ],
+            'message_count' => $this->countMessages($item, MessageAudience::Guests) + $this->countMessages($item, MessageAudience::Everyone),
             'following' => $follow !== null && $follow->muted_at === null,
         ];
     }

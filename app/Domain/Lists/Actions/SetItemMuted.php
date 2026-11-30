@@ -13,7 +13,7 @@ use App\Models\User;
  */
 final class SetItemMuted
 {
-    /** @return array{item_id: string, following: bool} */
+    /** @return array{item_id: string, muted: bool} */
     public function handle(User $actor, Item $item, bool $muted): array
     {
         ListViewer::forItem($actor, $item)->mustSee();
@@ -22,6 +22,6 @@ final class SetItemMuted
         $follower->muted_at = $muted ? ($follower->muted_at ?? now()) : null;
         $follower->save();
 
-        return ['item_id' => $item->id, 'following' => ! $muted];
+        return ['item_id' => $item->id, 'muted' => $muted];
     }
 }

@@ -32,28 +32,14 @@ class OwnerProjection implements ListProjection
         $list = $this->viewer->list;
         $items = $this->loadItems();
 
-        return $this->listFields($list) + [
-            'viewer' => $this->viewerFields(),
-            'owners' => $this->owners(),
+        return $this->listFields($list) + $this->listExtras() + [
             'items' => $items->map(fn (Item $item): array => $this->item($item))->values()->all(),
         ];
     }
 
     public function card(): array
     {
-        $list = $this->viewer->list;
-
-        return [
-            'id' => $list->id,
-            'title' => $list->title,
-            'occasion' => $list->occasion->value,
-            'event_date' => $list->event_date?->toDateString(),
-            'archived_at' => $list->archived_at?->toJSON(),
-            'role' => $this->viewer->role->value,
-            'owners' => $this->owners(),
-            'item_count' => $list->items()->count(),
-            'shared_with_count' => $list->activeMembers()->where('role', MemberRole::Guest->value)->count(),
-        ];
+        return $this->listFields($this->viewer->list);
     }
 
     public function item(Item $item): array
@@ -70,7 +56,8 @@ class OwnerProjection implements ListProjection
             'position' => $item->position,
             'created_at' => $item->created_at->toJSON(),
             'updated_at' => $item->updated_at->toJSON(),
-            'questions_count' => $this->countMessages($item, MessageAudience::Everyone),
+            // Only `everyone`-audience messages: never count the guests lane here.
+            'question_count' => $this->countMessages($item, MessageAudience::Everyone),
         ];
     }
 
@@ -105,6 +92,7 @@ class OwnerProjection implements ListProjection
             'via_email' => $message->source->value === 'email',
             'is_system' => $message->author_id === null,
             'author' => $author === null ? null : ['id' => $author->id, 'name' => $author->name],
+            'mine' => $message->author_id !== null && $message->author_id === $this->viewer->user->id,
             'created_at' => $message->created_at->toJSON(),
         ];
     }
@@ -136,10 +124,15 @@ class OwnerProjection implements ListProjection
         ];
     }
 
-    /** @return array<string, mixed> */
+    /**
+     * The fields shared by the list and the dashboard card (ListBase in the UI's types).
+     *
+     * @return array<string, mixed>
+     */
     protected function listFields(WishList $list): array
     {
         return [
+            'role' => $this->viewer->role->value,
             'id' => $list->id,
             'title' => $list->title,
             'occasion' => $list->occasion->value,
@@ -149,13 +142,24 @@ class OwnerProjection implements ListProjection
             'archived_at' => $list->archived_at?->toJSON(),
             'created_at' => $list->created_at->toJSON(),
             'updated_at' => $list->updated_at->toJSON(),
+            'owners' => $this->owners(),
+            'item_count' => $list->items()->count(),
+            // The people the list is shared with: active guest members, joined or not.
+            'member_count' => $list->activeMembers()->where('role', MemberRole::Guest->value)->count(),
         ];
     }
 
-    /** @return array{role: string, member_id: int|null} */
-    protected function viewerFields(): array
+    /**
+     * Fields only the full list carries, by role.
+     *
+     * @return array<string, mixed>
+     */
+    protected function listExtras(): array
     {
-        return ['role' => $this->viewer->role->value, 'member_id' => $this->viewer->member?->id];
+        return [
+            'member_id' => $this->viewer->member?->id,
+            'pending_member_count' => $this->viewer->list->activeMembers()->whereNull('joined_at')->count(),
+        ];
     }
 
     /** @return array<int, array{id: int|null, name: string|null}> */

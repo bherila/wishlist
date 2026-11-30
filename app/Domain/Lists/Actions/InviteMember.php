@@ -32,6 +32,9 @@ final class InviteMember
     public function handle(User $actor, WishList $list, array $input): array
     {
         $viewer = ListViewer::for($actor, $list)->mustOwn();
+        if (isset($input['email']) && is_string($input['email'])) {
+            $input['email'] = Emails::normalize($input['email']);
+        }
         $data = Validator::make($input, [
             'email' => 'required|string|email|max:254',
             'role' => 'sometimes|string|in:'.MemberRole::Guest->value.','.MemberRole::Owner->value,

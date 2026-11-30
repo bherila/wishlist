@@ -68,14 +68,14 @@ class ListMember extends Model
         return $this->removed_at === null;
     }
 
-    /** `pending` (no account bound yet), `invited` (bound, never opened the list) or `joined`. */
+    /** `pending_signup` (no account bound yet), `invited` (bound, never opened the list) or `joined`. */
     public function status(): string
     {
         return match (true) {
             $this->removed_at !== null => 'removed',
             $this->joined_at !== null => 'joined',
             $this->user_id !== null => 'invited',
-            default => 'pending',
+            default => 'pending_signup',
         };
     }
 }
