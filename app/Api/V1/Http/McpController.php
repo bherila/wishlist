@@ -7,6 +7,7 @@ namespace App\Api\V1\Http;
 use App\Api\V1\Mcp\McpServerFactory;
 use Bherila\McpLaravelBridge\Http\SdkMiddlewareProfile;
 use Bherila\McpLaravelBridge\Http\StreamableHttpResponder;
+use Bherila\McpLaravelBridge\Mcp\CredentialSessionNamespace;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -23,6 +24,8 @@ final class McpController
             server: $servers->make($request),
             middleware: SdkMiddlewareProfile::forHardenedLaravelEdge(),
             maxBodyBytes: (int) config('agent_api.mcp_max_body_bytes', 262_144),
+            // Each protocol session is bound to the credential that opened it.
+            principal: CredentialSessionNamespace::principal($request),
         );
     }
 }

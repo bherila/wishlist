@@ -7,7 +7,6 @@
 */
 
 use App\Api\V1\Http\AuthenticateApiCaller;
-use App\Api\V1\Http\LimitMcpBatchSize;
 use App\Api\V1\Http\McpController;
 use App\Api\V1\Http\OpenApiController;
 use App\Api\V1\Http\TypeScriptClientController;
@@ -41,7 +40,8 @@ Route::prefix('v1')
 
 // The MCP endpoint: its own protected resource, so a REST token cannot open it. The
 // bridge's Origin/Host/size edge is outermost, then the resource binding, the token, the
-// connection scope, a throttle, and the batch cap that makes that throttle count messages.
+// connection scope and a throttle. The bridge's edge refuses every JSON-RPC batch, so the
+// throttle counts messages.
 Route::options('/v1/mcp', static fn () => response()->noContent())
     ->middleware(McpHttpSecurityMiddleware::class)
     ->name('api.v1.mcp.preflight');
@@ -52,6 +52,5 @@ Route::match(['POST', 'DELETE'], '/v1/mcp', McpController::class)
         'auth:api',
         CheckToken::using(Scopes::MCP_USE),
         'throttle:mcp',
-        LimitMcpBatchSize::class,
     ])
     ->name('api.v1.mcp');

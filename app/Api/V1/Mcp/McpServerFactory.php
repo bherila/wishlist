@@ -17,17 +17,17 @@ use Bherila\McpLaravelBridge\Mcp\ToolWithSecuritySchemes;
 use Bherila\McpLaravelBridge\Mcp\ValidatedCallToolHandler;
 use Illuminate\Contracts\Cache\Repository as CacheRepository;
 use Illuminate\Http\Request;
-use Mcp\Capability\Discovery\SchemaValidator;
-use Mcp\Capability\Registry;
-use Mcp\Capability\Registry\ReferenceHandler;
 use Mcp\Schema\Content\TextContent;
 use Mcp\Schema\Request\CallToolRequest;
 use Mcp\Schema\Result\CallToolResult;
 use Mcp\Schema\ServerCapabilities;
 use Mcp\Schema\ToolAnnotations;
-use Mcp\Server;
+use Mcp\Server\Capability\Discovery\SchemaValidator;
+use Mcp\Server\Capability\Registry;
+use Mcp\Server\Capability\Registry\ReferenceHandler;
 use Mcp\Server\Handler\Request\CallToolHandler;
 use Mcp\Server\RequestContext;
+use Mcp\Server\Server;
 use Mcp\Server\Session\Psr16SessionStore;
 use Psr\Log\NullLogger;
 use RuntimeException;
@@ -251,12 +251,11 @@ MARKDOWN;
         if (! $request instanceof CallToolRequest) {
             return [];
         }
-        $arguments = [];
-        foreach ($request->arguments as $key => $value) {
-            $arguments[(string) $key] = $value;
-        }
+        // SDK 0.10 keeps the wire's JSON shape (objects as stdClass); the REST call takes
+        // plain arrays.
+        $arguments = json_decode((string) json_encode($request->arguments, JSON_THROW_ON_ERROR), true, flags: JSON_THROW_ON_ERROR);
 
-        return $arguments;
+        return is_array($arguments) ? array_combine(array_map(strval(...), array_keys($arguments)), $arguments) : [];
     }
 
     /** @param array<string, mixed> $structured */

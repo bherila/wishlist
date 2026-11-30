@@ -16,7 +16,7 @@ use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Route as RouteFacade;
 use Illuminate\Testing\TestResponse;
 use Laravel\Passport\Passport;
-use Mcp\Capability\Discovery\SchemaValidator;
+use Mcp\Server\Capability\Discovery\SchemaValidator;
 use PHPUnit\Framework\Attributes\Test;
 use Psr\Log\NullLogger;
 use Symfony\Component\HttpFoundation\Response;
@@ -399,15 +399,14 @@ final class AgentApiTest extends TestCase
     }
 
     #[Test]
-    public function an_oversized_json_rpc_batch_is_refused_before_any_of_it_runs(): void
+    public function a_json_rpc_batch_is_refused_before_any_of_it_runs(): void
     {
-        config(['agent_api.mcp_max_batch_size' => 2]);
         Passport::actingAs(User::factory()->create(), [Scopes::MCP_USE]);
         $message = ['jsonrpc' => '2.0', 'method' => 'ping'];
 
-        $this->withToken('test-token')->postJson('/api/v1/mcp', [
-            ['id' => 1, ...$message], ['id' => 2, ...$message], ['id' => 3, ...$message],
-        ])->assertStatus(400)->assertJsonPath('error.code', -32600);
+        // The bridge's edge refuses every batch (0.7), so one POST is one message.
+        $this->withToken('test-token')->postJson('/api/v1/mcp', [['id' => 1, ...$message], ['id' => 2, ...$message]])
+            ->assertStatus(400)->assertJsonPath('error.code', -32600);
     }
 
     #[Test]
