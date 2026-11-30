@@ -6,9 +6,11 @@ use App\Domain\Lists\Actions\ClaimItem;
 use App\Domain\Lists\Actions\PostMessage;
 use App\Domain\Lists\Actions\ReleaseClaim;
 use App\Domain\Lists\Actions\ShowList;
+use App\Domain\Lists\Actions\UpdateItem;
 use App\Domain\Lists\MessageAudience;
 use App\Domain\Lists\MessageRecipients;
 use App\Domain\Lists\Projections\Projections;
+use App\Models\Item;
 use App\Models\ItemMessage;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -108,6 +110,9 @@ final class OwnerBlindCensusTest extends TestCase
         app(ClaimItem::class)->handle($f->guest, $f->partialItem, 5);
         app(ReleaseClaim::class)->handle($f->otherGuest, $f->partialItem);
         app(PostMessage::class)->handle($f->otherGuest, $f->plainItem, ['body' => 'Who is getting this?']);
+        // Guests sort out the item the owner over-claimed by lowering its quantity.
+        app(ClaimItem::class)->handle($f->guest, $f->overClaimedItem, 1);
+        app(ReleaseClaim::class)->handle($f->otherGuest, $f->overClaimedItem);
         $this->travel(5)->minutes();
 
         $this->assertSame($before, $this->ownerSnapshot($f->fresh()));
@@ -123,9 +128,49 @@ final class OwnerBlindCensusTest extends TestCase
         $this->assertNotContains($f->coOwner->id, $recipients);
         $this->assertContains($f->otherGuest->id, $recipients);
 
-        $notice = ItemMessage::query()->whereNull('author_id')->sole();
+        $notice = ItemMessage::query()->whereNull('author_id')->where('item_id', $f->claimedItem->id)->sole();
         $this->assertSame(MessageAudience::Guests, $notice->audience);
         $this->assertSame([$f->guest->id, $f->otherGuest->id], MessageRecipients::for($notice)->pluck('id')->all());
+
+        $overClaimed = ItemMessage::query()->whereNull('author_id')->where('item_id', $f->overClaimedItem->id)->sole();
+        $this->assertSame(MessageAudience::Guests, $overClaimed->audience);
+        $this->assertStringContainsString('It now asks for 1, and 3 are claimed.', $overClaimed->body);
+        $this->assertEqualsCanonicalizing([$f->guest->id, $f->otherGuest->id], MessageRecipients::for($overClaimed)->pluck('id')->all());
+    }
+
+    public function test_lowering_a_quantity_below_its_claims_looks_to_the_owner_like_any_edit(): void
+    {
+        $f = CensusFixture::seed();
+        $twin = ['list_id' => $f->list->id, 'name' => 'Twin', 'url' => null, 'price_estimate_cents' => 1200, 'notes' => null, 'quantity' => 4, 'position' => 9];
+        $claimed = Item::factory()->create($twin);
+        $unclaimed = Item::factory()->create($twin);
+        app(ClaimItem::class)->handle($f->guest, $claimed, 3);
+        app(ClaimItem::class)->handle($f->otherGuest, $claimed, 1);
+
+        $edits = [];
+        foreach ([$claimed, $unclaimed] as $item) {
+            $edits[] = $this->withoutIdentity(app(UpdateItem::class)->handle($f->owner, $item, ['quantity' => 1]));
+        }
+        $views = array_map(
+            fn (Item $item): array => $this->withoutIdentity(Projections::for($f->ownerViewer())->item($item->fresh() ?? $item)),
+            [$claimed, $unclaimed],
+        );
+
+        $this->assertSame($edits[1], $edits[0]);
+        $this->assertSame($views[1], $views[0]);
+        $this->assertSame(1, $views[0]['quantity']);
+        $this->assertSame(0, $views[0]['question_count']);
+    }
+
+    /**
+     * @param  array<string, mixed>  $item
+     * @return array<string, mixed>
+     */
+    private function withoutIdentity(array $item): array
+    {
+        unset($item['id'], $item['created_at'], $item['updated_at']);
+
+        return $item;
     }
 
     private function capture(string $key, OwnerSurface $surface, CensusFixture $fixture): string|Throwable

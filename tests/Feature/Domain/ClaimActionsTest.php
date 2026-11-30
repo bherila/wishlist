@@ -4,11 +4,15 @@ namespace Tests\Feature\Domain;
 
 use App\Domain\Lists\Actions\ClaimItem;
 use App\Domain\Lists\Actions\ReleaseClaim;
+use App\Domain\Lists\Actions\ShowList;
+use App\Domain\Lists\Actions\UpdateItem;
+use App\Domain\Lists\Events\ItemChangedAfterClaim;
 use App\Domain\Lists\Events\ItemClaimed;
 use App\Domain\Lists\Events\ItemReleased;
 use App\Models\Claim;
 use App\Models\Item;
 use App\Models\ItemFollower;
+use App\Models\ItemMessage;
 use App\Models\ListEvent;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -161,5 +165,43 @@ final class ClaimActionsTest extends DomainTestCase
         }
 
         return null;
+    }
+
+    public function test_an_over_claimed_item_can_always_be_lowered_or_released_and_shows_none_available(): void
+    {
+        $item = Item::factory()->create(['list_id' => $this->list->id, 'quantity' => 3]);
+        $rival = $this->addGuest('Rival');
+        app(ClaimItem::class)->handle($this->guest, $item, 2);
+        app(ClaimItem::class)->handle($rival, $item, 1);
+        Event::fake([ItemChangedAfterClaim::class]);
+
+        // The owner lowers the quantity below the 3 claimed.
+        $asOwner = app(UpdateItem::class)->handle($this->owner, $item, ['quantity' => 1]);
+        $this->assertSame(1, $asOwner['quantity']);
+        $this->assertArrayNotHasKey('available', $asOwner);
+
+        // Claimers hear about it in the guests lane, with the new numbers.
+        $notice = ItemMessage::query()->where('item_id', $item->id)->sole();
+        $this->assertSame('guests', $notice->audience->value);
+        $this->assertStringContainsString('It now asks for 1, and 3 are claimed.', $notice->body);
+        Event::assertDispatched(ItemChangedAfterClaim::class, fn (ItemChangedAfterClaim $e) => $e->claimerIds === [$this->guest->id, $rival->id]);
+
+        // Availability is capped at 0, on the item and across the list.
+        $view = app(ShowList::class)->handle($this->guest, $this->list);
+        $this->assertSame([3, 0], [$view['items'][0]['claimed_quantity'], $view['items'][0]['available']]);
+        $this->assertSame(0, $view['available_count']);
+
+        // Raising is still refused; keeping or lowering one's own claim is allowed.
+        try {
+            app(ClaimItem::class)->handle($rival, $item, 2);
+            $this->fail('Raised a claim on an over-claimed item.');
+        } catch (ValidationException) {
+            $this->addToAssertionCount(1);
+        }
+        $this->assertSame(2, app(ClaimItem::class)->handle($this->guest, $item, 2)['my_claim_quantity']);
+        $lowered = app(ClaimItem::class)->handle($this->guest, $item, 1);
+        $this->assertSame([1, 2, 0], [$lowered['my_claim_quantity'], $lowered['claimed_quantity'], $lowered['available']]);
+        $released = app(ReleaseClaim::class)->handle($rival, $item);
+        $this->assertSame([1, 0], [$released['claimed_quantity'], $released['available']]);
     }
 }
