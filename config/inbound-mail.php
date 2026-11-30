@@ -1,0 +1,49 @@
+<?php
+
+/*
+ * Reply-by-email (docs/MAIL.md, "Receiving replies"). Outbound thread mail carries a
+ * per-recipient `r-<token>@<reply domain>` Reply-To; the poller reads replies from one
+ * mailbox and hands each accepted one to App\Support\InboundMail\Contracts\ReplyHandler.
+ */
+return [
+    // The domain of every reply address. Unset means thread mail goes out without a
+    // Reply-To token, and nothing inbound resolves.
+    'reply_domain' => env('MAIL_REPLY_DOMAIN'),
+
+    // imap, or null (nothing is fetched). brevo and ses are documented stubs.
+    'driver' => env('MAIL_INBOUND_DRIVER', 'imap'),
+
+    'imap' => [
+        'host' => env('MAIL_INBOUND_IMAP_HOST'),
+        'port' => (int) env('MAIL_INBOUND_IMAP_PORT', 993),
+        // ssl, tls (STARTTLS) or notls. Never notls outside a local test server.
+        'encryption' => env('MAIL_INBOUND_IMAP_ENCRYPTION', 'ssl'),
+        'validate_cert' => (bool) env('MAIL_INBOUND_IMAP_VALIDATE_CERT', true),
+        'username' => env('MAIL_INBOUND_IMAP_USERNAME'),
+        'password' => env('MAIL_INBOUND_IMAP_PASSWORD'),
+        'folder' => env('MAIL_INBOUND_IMAP_FOLDER', 'INBOX'),
+        'processed_folder' => env('MAIL_INBOUND_IMAP_PROCESSED_FOLDER', 'Processed'),
+        'timeout' => (int) env('MAIL_INBOUND_IMAP_TIMEOUT', 30),
+    ],
+
+    // Messages read per poll.
+    'batch_size' => (int) env('MAIL_INBOUND_BATCH_SIZE', 50),
+
+    // Raw messages are kept this long, then dropped; the dedupe row stays for
+    // `row_retention_days`.
+    'raw_retention_days' => (int) env('MAIL_INBOUND_RAW_RETENTION_DAYS', 30),
+    'row_retention_days' => (int) env('MAIL_INBOUND_ROW_RETENTION_DAYS', 180),
+
+    // Largest raw message accepted, in bytes. A bigger one is recorded and dropped.
+    'max_raw_bytes' => (int) env('MAIL_INBOUND_MAX_RAW_BYTES', 10 * 1024 * 1024),
+
+    // Longest reply text posted, in characters (matches item_messages.body).
+    'max_reply_length' => 5000,
+
+    // Days a reply token stays usable after the email that carried it.
+    'token_ttl_days' => (int) env('MAIL_REPLY_TOKEN_TTL_DAYS', 180),
+
+    // When set, the mailbox host's own Authentication-Results header (with this
+    // authserv-id) must report dmarc=pass, or the reply is held like a From mismatch.
+    'trusted_authserv_id' => env('MAIL_INBOUND_TRUSTED_AUTHSERV_ID'),
+];

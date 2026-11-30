@@ -1,0 +1,12 @@
+Return-Path: <pat@example.test>
+Delivered-To: inbound@reply.example.test
+From: Pat Example <pat@example.test>
+To: r-{{TOKEN}}@reply.example.test
+Subject: Automatic reply: Dutch oven · Birthday list
+Date: Mon, 30 Nov 2026 11:02:30 -0500
+Message-ID: <autoreply-0001@example.test>
+Auto-Submitted: auto-replied
+X-Autoreply: yes
+Content-Type: text/plain; charset=utf-8
+
+I'm away until December 7 with limited access to email.

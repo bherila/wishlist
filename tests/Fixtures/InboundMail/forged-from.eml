@@ -1,0 +1,11 @@
+Return-Path: <someone@forged.example.test>
+Delivered-To: inbound@reply.example.test
+Authentication-Results: mx.reply.example.test; spf=fail smtp.mailfrom=forged.example.test; dmarc=fail header.from=example.test
+From: Pat Example <pat-lookalike@forged.example.test>
+To: r-{{TOKEN}}@reply.example.test
+Subject: Re: Dutch oven · Birthday list
+Date: Mon, 30 Nov 2026 11:40:00 -0500
+Message-ID: <forged-0001@forged.example.test>
+Content-Type: text/plain; charset=utf-8
+
+Actually I already bought this, everyone can stop.
