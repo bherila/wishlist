@@ -83,8 +83,8 @@ export function thread(role: 'owner' | 'guest', messages: Message[]): MessageThr
     list: { id: LIST_ID, title: base.title, owners: base.owners },
     item: claimedByOther(),
     messages,
-    following: true,
+    // An owner's payload omits follower data entirely (owner-blind).
+    ...(role === 'guest' ? { following: true, follower_count: 4 } : {}),
     muted: false,
-    follower_count: 4,
   };
 }

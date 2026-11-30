@@ -43,10 +43,18 @@ return new class extends Migration
     /** @param Closure(Blueprint): void $definition */
     private function addColumn(string $tableName, string $column, Closure $definition): void
     {
-        if (! Schema::hasTable($tableName) || Schema::hasColumn($tableName, $column)) {
+        $schema = Schema::connection($this->getConnection());
+
+        if (! $schema->hasTable($tableName) || $schema->hasColumn($tableName, $column)) {
             return;
         }
 
-        Schema::table($tableName, $definition);
+        $schema->table($tableName, $definition);
+    }
+
+    /** Honors PASSPORT_CONNECTION, like Passport's own migrations. */
+    public function getConnection(): ?string
+    {
+        return $this->connection ?? config('passport.connection');
     }
 };

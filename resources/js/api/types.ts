@@ -195,7 +195,8 @@ export interface MessageThread {
   messages: Message[];
   /** Pass as `before` to load the page of older messages; null or absent when there are none. */
   next_cursor?: Ulid | null;
-  following: boolean;
+  /** Guests only: an owner's payload omits it (owner-blind), so owners read `muted`. */
+  following?: boolean;
   muted: boolean;
   /** Followers who would be emailed a new message, excluding the viewer. */
   follower_count?: number;
@@ -237,8 +238,19 @@ export interface InviteInput {
   note?: string | null;
 }
 
+/** Why `members.invite` did not invite an address. */
+export type InviteFailureCode = 'already_member' | 'invalid' | 'rate_limited';
+
+export interface InviteFailure {
+  email: string;
+  code: InviteFailureCode;
+  message: string;
+}
+
 export interface InviteResult {
   members: Member[];
+  /** Addresses not invited; the rest of the call still went out. */
+  failed: InviteFailure[];
 }
 
 // ---------------------------------------------------------------------------

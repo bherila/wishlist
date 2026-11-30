@@ -57,6 +57,18 @@ function _delete(url: string, body: any) {
   return fetch(url, requestOptions).then(handleResponse)
 }
 
+/** A non-2xx answer: `message` is the server's own words; `body` is the parsed response, for callers that need more. */
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly body: unknown,
+  ) {
+    super(message)
+    this.name = 'ApiError'
+  }
+}
+
 // helper functions
 function handleResponse(response: Response) {
   return response.text().then((text) => {
@@ -72,7 +84,7 @@ function handleResponse(response: Response) {
 
     if (!response.ok) {
       const error = (data && data.message) || response.statusText
-      return Promise.reject(error)
+      return Promise.reject(new ApiError(String(error), response.status, data))
     }
 
     return data

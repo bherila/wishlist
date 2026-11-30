@@ -1,9 +1,11 @@
 <?php
 
 use App\Support\SignIn;
+use BWH\Auth\Http\Middleware\ExpectOAuthResource;
 use BWH\Auth\Http\Middleware\RequireActiveProviderSession;
 use BWH\Auth\OAuth\Server\OAuthProtectedResource;
 use Illuminate\Auth\AuthenticationException;
+use Illuminate\Contracts\Auth\Middleware\AuthenticatesRequests;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -17,6 +19,11 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        // Laravel sorts Authenticate ahead of unlisted middleware, so without this the MCP
+        // route's `auth:api` throws before ExpectOAuthResource has named the route's
+        // resource, and the 401 carries no RFC 9728 challenge.
+        $middleware->prependToPriorityList(before: AuthenticatesRequests::class, prepend: ExpectOAuthResource::class);
+
         // Retire a session whose password hash changed since it began.
         $middleware->authenticateSessions();
 

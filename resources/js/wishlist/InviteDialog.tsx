@@ -1,8 +1,9 @@
 import { Check, Mail, Plus, X } from 'lucide-react';
 import { type FormEvent, type KeyboardEvent, useEffect, useState } from 'react';
 
-import type { InviteSuggestion, Member } from '@/api/types';
+import type { InviteFailure, InviteFailureCode, InviteResult, InviteSuggestion, Member } from '@/api/types';
 import { Button } from '@/components/ui/button';
+import { ApiError } from '@/fetchWrapper';
 import { cn } from '@/lib/utils';
 
 import { Avatar } from './Avatar';
@@ -11,7 +12,7 @@ import { errorText, Field, Notice, SheetDialog, textareaClass } from './Sheet';
 
 export interface InviteClient {
   suggest: (q: string) => Promise<InviteSuggestion[]>;
-  invite: (emails: string[], note: string | null) => Promise<unknown>;
+  invite: (emails: string[], note: string | null) => Promise<InviteResult>;
   listMembers: () => Promise<Member[]>;
   resend: (member: Member) => Promise<unknown>;
   remove: (member: Member) => Promise<unknown>;
@@ -28,6 +29,50 @@ interface Pending {
   email: string;
   label: string;
   known: boolean;
+}
+
+/** What happened to one address in the last send. */
+type Outcome = 'invited' | InviteFailureCode | 'unavailable';
+
+interface Result {
+  email: string;
+  outcome: Outcome;
+}
+
+const OUTCOME_TEXT: Record<Outcome, string> = {
+  invited: 'Invited',
+  already_member: 'Already a member',
+  invalid: 'Not a valid address',
+  rate_limited: 'Invitation limit reached, try again tomorrow',
+  unavailable: 'Sign-in service unavailable, try again shortly',
+};
+
+/**
+ * Per-address outcomes from a members.invite answer, or from the error that replaced it:
+ * an all-refused call is a 422 that still lists each address, a 429 stopped the whole
+ * call, and anything else (5xx, network) means none of it is known to have gone out.
+ */
+export function outcomes(emails: string[], answer: unknown): Result[] {
+  const failures = (body: unknown): InviteFailure[] | null => {
+    const failed = (body as { data?: { failed?: unknown } } | null)?.data?.failed;
+    return Array.isArray(failed) ? (failed as InviteFailure[]) : null;
+  };
+  const listed = (failed: InviteFailure[]): Result[] => {
+    const byEmail = new Map(failed.map((f) => [f.email, f]));
+    return emails.map((email) => {
+      const f = byEmail.get(email);
+      return f ? { email, outcome: f.code } : { email, outcome: 'invited' };
+    });
+  };
+
+  if (answer instanceof ApiError) {
+    const failed = failures(answer.body);
+    if (failed) return listed(failed);
+    const outcome: Outcome = answer.status === 429 ? 'rate_limited' : 'unavailable';
+    return emails.map((email) => ({ email, outcome }));
+  }
+  if (Array.isArray((answer as InviteResult | null)?.failed)) return listed((answer as InviteResult).failed);
+  return emails.map((email) => ({ email, outcome: 'unavailable' as const }));
 }
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -54,6 +99,7 @@ export function InviteDialog({ open, onOpenChange, listTitle, client }: InviteDi
   const [members, setMembers] = useState<Member[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
+  const [sent, setSent] = useState<Result[]>([]);
 
   useEffect(() => {
     if (!open) return;
@@ -129,16 +175,26 @@ export function InviteDialog({ open, onOpenChange, listTitle, client }: InviteDi
     if (emails.length === 0) return setError('Add at least one person.');
     setSending(true);
     setError(null);
+    let answer: unknown;
     try {
-      await client.invite(emails, note.trim() || null);
-      setPending([]);
-      setQuery('');
-      setMembers(await client.listMembers());
+      answer = await client.invite(emails, note.trim() || null);
     } catch (err) {
-      setError(errorText(err));
-    } finally {
-      setSending(false);
+      answer = err;
     }
+    const sentResults = outcomes(emails, answer);
+    setSent(sentResults);
+    // Invited addresses are done; the rest stay in the input so they can be retried.
+    const failed = new Set(sentResults.filter((r) => r.outcome !== 'invited').map((r) => r.email));
+    setPending(emails.filter((email) => failed.has(email)).map((email) => pending.find((p) => p.email === email) ?? { email, label: email, known: false }));
+    setQuery('');
+    if (failed.size < emails.length) {
+      try {
+        setMembers(await client.listMembers());
+      } catch (err) {
+        setError(errorText(err));
+      }
+    }
+    setSending(false);
   }
 
   const n = pending.length + (EMAIL.test(query.trim()) ? 1 : 0);
@@ -251,6 +307,16 @@ export function InviteDialog({ open, onOpenChange, listTitle, client }: InviteDi
             entered.
           </p>
         </Notice>
+        {sent.length > 0 ? (
+          <ul aria-label='Invitation results' className='m-0 flex list-none flex-col gap-1 p-0 text-sm'>
+            {sent.map((r) => (
+              <li key={r.email} className={cn('flex flex-wrap gap-x-2', r.outcome === 'invited' ? 'text-foreground' : 'text-destructive')}>
+                <span className='font-medium'>{r.email}</span>
+                <span>{OUTCOME_TEXT[r.outcome]}</span>
+              </li>
+            ))}
+          </ul>
+        ) : null}
         {error ? (
           <p role='alert' className='m-0 text-sm text-destructive'>
             {error}

@@ -9,6 +9,7 @@ use App\Domain\Lists\Actions\ListMembers;
 use App\Domain\Lists\Actions\RemoveMember;
 use App\Domain\Lists\Actions\ResendInvitation;
 use App\Domain\Lists\Actions\SuggestInvitees;
+use Illuminate\Http\Exceptions\ThrottleRequestsException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
@@ -26,8 +27,10 @@ final class MemberHandler extends Handler
 
     /**
      * InviteMember takes one address; the operation takes several and reports each. An
-     * address the Action refuses (already a member, invalid) is listed under `failed` and
-     * the rest still go out. The rate limit stops the whole call.
+     * address the Action refuses is listed under `failed` with a machine-readable `code`
+     * (already_member, invalid, rate_limited) and the rest still go out. The rate limit stops
+     * the loop: the addresses not yet tried are listed as rate_limited, so the caller can
+     * tell what was invited and what to retry tomorrow.
      */
     public function store(Request $request, InviteMember $action): JsonResponse
     {
@@ -41,11 +44,18 @@ final class MemberHandler extends Handler
         $list = $this->list($request);
         $members = [];
         $failed = [];
-        foreach (array_values(array_unique($input['emails'])) as $email) {
+        $emails = array_values(array_unique($input['emails']));
+        foreach ($emails as $index => $email) {
             try {
                 $members[] = $action->handle($actor, $list, ['email' => $email, 'note' => $input['note'] ?? null]);
             } catch (ValidationException $exception) {
-                $failed[] = ['email' => $email, 'message' => (string) collect($exception->errors())->flatten()->first()];
+                $message = (string) collect($exception->errors())->flatten()->first();
+                $failed[] = ['email' => $email, 'code' => str_contains($message, 'already on this list') ? 'already_member' : 'invalid', 'message' => $message];
+            } catch (ThrottleRequestsException $exception) {
+                foreach (array_slice($emails, $index) as $untried) {
+                    $failed[] = ['email' => $untried, 'code' => 'rate_limited', 'message' => $exception->getMessage()];
+                }
+                break;
             }
         }
 
