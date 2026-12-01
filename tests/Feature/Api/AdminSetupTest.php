@@ -15,6 +15,7 @@ use Illuminate\Http\Client\Request as ClientRequest;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Testing\TestResponse;
 use Laravel\Passport\Passport;
+use Symfony\Component\HttpFoundation\Response;
 use Tests\Support\OwnerSurfaces\CensusFixture;
 use Tests\TestCase;
 
@@ -103,12 +104,12 @@ final class AdminSetupTest extends TestCase
         $this->withToken('test-token')->getJson('/api/v1/admin/users?q=Olive')->assertOk()->assertJsonPath('data.0.id', $owner->id);
         $created = $this->rpc('tools/call', ['name' => 'admin_lists_create', 'arguments' => ['user' => $owner->id, 'title' => 'Birthday setup', 'occasion' => 'birthday']]);
         $listId = $created->json('result.structuredContent.data.id');
-        $this->assertIsString($listId, $created->getContent());
+        $this->assertIsString($listId, json_encode($created->json(), JSON_THROW_ON_ERROR));
         $this->assertDatabaseHas('list_members', ['list_id' => $listId, 'user_id' => $owner->id, 'role' => 'owner']);
         $this->assertDatabaseMissing('list_members', ['list_id' => $listId, 'user_id' => $this->admin->id]);
         $item = $this->rpc('tools/call', ['name' => 'admin_items_create', 'arguments' => ['user' => $owner->id, 'list' => $listId, 'name' => 'Blue teapot']]);
         $itemId = $item->json('result.structuredContent.data.id');
-        $this->assertIsString($itemId, $item->getContent());
+        $this->assertIsString($itemId, json_encode($item->json(), JSON_THROW_ON_ERROR));
         $base = '/api/v1/admin/users/'.$owner->id;
         $this->withToken('test-token')->putJson($base.'/lists/'.$listId, ['title' => 'Updated setup'])->assertOk();
         $this->putJson($base.'/items/'.$itemId, ['quantity' => 2])->assertOk()->assertJsonPath('data.quantity', 2);
@@ -142,13 +143,17 @@ final class AdminSetupTest extends TestCase
         $base = '/api/v1/admin/users/'.$f->owner->id;
         foreach ([$base.'/lists', $base.'/lists/'.$f->list->id] as $path) {
             $response = $this->withToken('test-token')->getJson($path)->assertOk();
+            $content = $response->getContent();
+            $this->assertIsString($content);
             foreach (CensusFixture::FORBIDDEN_PATTERNS as $pattern) {
-                $this->assertDoesNotMatchRegularExpression($pattern, $response->getContent());
+                $this->assertDoesNotMatchRegularExpression($pattern, $content);
             }
         }
         $updated = $this->putJson($base.'/items/'.$f->claimedItem->id, ['name' => 'New teapot'])->assertOk();
+        $content = $updated->getContent();
+        $this->assertIsString($content);
         foreach (CensusFixture::FORBIDDEN_PATTERNS as $pattern) {
-            $this->assertDoesNotMatchRegularExpression($pattern, $updated->getContent());
+            $this->assertDoesNotMatchRegularExpression($pattern, $content);
         }
         $guestBase = '/api/v1/admin/users/'.$f->guest->id;
         $this->getJson($guestBase.'/lists/'.$f->list->id)->assertForbidden();
@@ -180,7 +185,10 @@ final class AdminSetupTest extends TestCase
         $this->getJson('/api/v1/admin/users/01/lists')->assertNotFound();
     }
 
-    /** @param array<string, mixed> $params */
+    /**
+     * @param  array<string, mixed>  $params
+     * @return TestResponse<Response>
+     */
     private function rpc(string $method, array $params = []): TestResponse
     {
         $init = $this->withToken('test-token')->postJson('/api/v1/mcp', [
