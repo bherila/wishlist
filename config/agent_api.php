@@ -5,6 +5,9 @@
  * The operations themselves are declared in App\Api\V1\Operations.
  */
 return [
+    // Explicit application policy: trust current provider administrators for owner-side
+    // setup of another person's lists. The provider must separately opt this client in.
+    'provider_administration_enabled' => (bool) env('WISHLIST_PROVIDER_ADMINISTRATION_ENABLED', false),
     'mcp_enabled' => (bool) env('MCP_ENABLED', true),
 
     // core (default): tools/list names context_get, search_operations, call_operation and

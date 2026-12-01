@@ -1,0 +1,184 @@
+<?php
+
+namespace Tests\Feature\Api;
+
+use App\Api\V1\Mcp\CodeMode;
+use App\Api\V1\Operations;
+use App\Api\V1\Scopes;
+use App\Domain\Lists\ListEventType;
+use App\Models\ListEvent;
+use App\Models\ListMember;
+use App\Models\User;
+use App\Models\WishList;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request as ClientRequest;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Testing\TestResponse;
+use Laravel\Passport\Passport;
+use Tests\Support\OwnerSurfaces\CensusFixture;
+use Tests\TestCase;
+
+final class AdminSetupTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private User $admin;
+
+    private CensusFixture $fixture;
+
+    private mixed $authority = true;
+
+    private bool $unavailable = false;
+
+    /** @var array<string, mixed> */
+    private array $statusOverrides = [];
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        config([
+            'agent_api.provider_administration_enabled' => true,
+            'bherila-auth.oauth_client.provider' => 'example-id',
+            'bherila-auth.oauth_client.base_url' => 'https://identity.example.test',
+            'bherila-auth.oauth_client.client_id' => 'example-client',
+            'bherila-auth.oauth_client.client_secret' => 'synthetic-secret',
+        ]);
+        $this->fixture = CensusFixture::seed();
+        $this->admin = User::factory()->create();
+        $this->admin->forceFill(['oauth_provider' => 'example-id', 'oauth_subject' => 'admin-subject'])->save();
+        Http::preventStrayRequests();
+        Http::fake(['https://identity.example.test/api/reconciliation/identity-status' => fn (ClientRequest $request) => Http::response(array_replace([
+            'contract_version' => 1, 'active' => true, 'subject' => $request['subject'],
+            'credential_version' => 0, 'recovery_epoch' => 1,
+            'provider_administrator' => $request['subject'] === 'admin-subject' ? $this->authority : false,
+        ], $this->statusOverrides), $this->unavailable ? 503 : 200)]);
+        Passport::actingAs($this->admin, Scopes::mcp());
+    }
+
+    public function test_non_admins_cannot_discover_or_call_admin_operations_on_any_agent_surface(): void
+    {
+        $this->authority = false;
+        $tools = $this->rpc('tools/list')->json('result.tools');
+        $this->assertStringNotContainsString('admin_', json_encode($tools, JSON_THROW_ON_ERROR));
+        $this->rpc('tools/call', ['name' => CodeMode::SEARCH, 'arguments' => ['query' => 'admin']])->assertJsonPath('result.structuredContent.total', 0);
+        $this->withToken('test-token')->getJson('/api/v1/context')->assertOk()->assertDontSee('admin.');
+        $this->withToken('test-token')->get('/api/v1/client.ts')->assertOk()->assertDontSee('admin.');
+        $this->getJson('/api/openapi.json')->assertOk()->assertDontSee('/admin/');
+        $this->withToken('test-token')->postJson('/api/v1/admin/users/'.$this->fixture->owner->id.'/lists', ['title' => 'No', 'occasion' => 'other'])->assertForbidden();
+        $this->rpc('tools/call', ['name' => 'admin_lists_create', 'arguments' => ['user' => $this->fixture->owner->id, 'title' => 'No', 'occasion' => 'other']])->assertJsonPath('error.code', -32602);
+        $this->assertDatabaseMissing('wish_lists', ['title' => 'No']);
+    }
+
+    public function test_admin_discovery_and_execution_require_current_authority_and_credential_scopes(): void
+    {
+        $names = array_column($this->rpc('tools/list')->json('result.tools'), 'name');
+        foreach (Operations::definitions() as $operation) {
+            if (str_starts_with($operation->id, 'admin.') && ! $operation->effect->readOnly()) {
+                $this->assertContains($operation->mcpName(), $names);
+            }
+        }
+        $this->rpc('tools/call', ['name' => 'context_get'])->assertJsonPath('result.structuredContent.data.available.1', 'admin.users.search');
+        Passport::actingAs($this->admin, ['mcp:use', 'lists:read']);
+        $this->assertNotContains('admin_lists_create', array_column($this->rpc('tools/list')->json('result.tools'), 'name'));
+        $this->withToken('test-token')->postJson('/api/v1/admin/users/'.$this->fixture->owner->id.'/lists', ['title' => 'No', 'occasion' => 'other'])->assertForbidden();
+
+        Passport::actingAs($this->admin, Scopes::mcp());
+        $this->authority = false;
+        $this->assertNotContains('admin_lists_create', array_column($this->rpc('tools/list')->json('result.tools'), 'name'));
+        foreach (['true', 1, null] as $invalid) {
+            $this->authority = $invalid;
+            $this->withToken('test-token')->getJson('/api/v1/admin/users?q=Olive')->assertForbidden();
+        }
+        $this->authority = true;
+        $this->unavailable = true;
+        $this->withToken('test-token')->getJson('/api/v1/admin/users?q=Olive')->assertForbidden();
+        $this->withToken('test-token')->getJson('/api/v1/lists')->assertOk();
+    }
+
+    public function test_admin_creates_for_the_selected_owner_and_mcp_item_writes_are_audited_to_the_actual_admin(): void
+    {
+        $owner = $this->fixture->owner;
+        $this->withToken('test-token')->getJson('/api/v1/admin/users?q=Olive')->assertOk()->assertJsonPath('data.0.id', $owner->id);
+        $created = $this->rpc('tools/call', ['name' => 'admin_lists_create', 'arguments' => ['user' => $owner->id, 'title' => 'Birthday setup', 'occasion' => 'birthday']]);
+        $listId = $created->json('result.structuredContent.data.id');
+        $this->assertIsString($listId, $created->getContent());
+        $this->assertDatabaseHas('list_members', ['list_id' => $listId, 'user_id' => $owner->id, 'role' => 'owner']);
+        $this->assertDatabaseMissing('list_members', ['list_id' => $listId, 'user_id' => $this->admin->id]);
+        $item = $this->rpc('tools/call', ['name' => 'admin_items_create', 'arguments' => ['user' => $owner->id, 'list' => $listId, 'name' => 'Blue teapot']]);
+        $itemId = $item->json('result.structuredContent.data.id');
+        $this->assertIsString($itemId, $item->getContent());
+        $base = '/api/v1/admin/users/'.$owner->id;
+        $this->withToken('test-token')->putJson($base.'/lists/'.$listId, ['title' => 'Updated setup'])->assertOk();
+        $this->putJson($base.'/items/'.$itemId, ['quantity' => 2])->assertOk()->assertJsonPath('data.quantity', 2);
+        $this->postJson($base.'/lists/'.$listId.'/items/reorder', ['item_ids' => [$itemId]])->assertOk();
+        $this->getJson($base.'/lists')->assertOk()->assertSee('Updated setup');
+        $this->deleteJson($base.'/items/'.$itemId)->assertOk();
+        $events = ListEvent::query()->where('list_id', $listId)->where('type', ListEventType::AdminSetup)->get();
+        $this->assertCount(6, $events);
+        foreach ($events as $event) {
+            $this->assertSame($this->admin->id, $event->actor_id);
+            $this->assertSame($owner->id, $event->data['owner_id']);
+        }
+    }
+
+    public function test_authority_must_match_the_bound_subject_and_active_local_provider_account(): void
+    {
+        foreach ([['subject' => 'someone-else'], ['active' => false], ['contract_version' => 2], ['credential_version' => '0'], ['recovery_epoch' => 0]] as $invalid) {
+            $this->statusOverrides = $invalid;
+            $this->withToken('test-token')->getJson('/api/v1/admin/users?q=Olive')->assertForbidden();
+        }
+        $this->statusOverrides = [];
+        foreach ([['oauth_provider' => 'untrusted-id'], ['disabled_at' => now()], ['oauth_subject' => '']] as $invalid) {
+            $this->admin->forceFill(['oauth_provider' => 'example-id', 'oauth_subject' => 'admin-subject', 'disabled_at' => null, ...$invalid])->save();
+            $this->withToken('test-token')->getJson('/api/v1/admin/users?q=Olive')->assertForbidden();
+        }
+    }
+
+    public function test_admin_reads_and_writes_keep_owner_privacy_and_validate_the_named_owner_relationship(): void
+    {
+        $f = $this->fixture;
+        $base = '/api/v1/admin/users/'.$f->owner->id;
+        foreach ([$base.'/lists', $base.'/lists/'.$f->list->id] as $path) {
+            $response = $this->withToken('test-token')->getJson($path)->assertOk();
+            foreach (CensusFixture::FORBIDDEN_PATTERNS as $pattern) {
+                $this->assertDoesNotMatchRegularExpression($pattern, $response->getContent());
+            }
+        }
+        $updated = $this->putJson($base.'/items/'.$f->claimedItem->id, ['name' => 'New teapot'])->assertOk();
+        foreach (CensusFixture::FORBIDDEN_PATTERNS as $pattern) {
+            $this->assertDoesNotMatchRegularExpression($pattern, $updated->getContent());
+        }
+        $guestBase = '/api/v1/admin/users/'.$f->guest->id;
+        $this->getJson($guestBase.'/lists/'.$f->list->id)->assertForbidden();
+        $this->postJson($guestBase.'/lists/'.$f->list->id.'/items', ['name' => 'Hijack'])->assertForbidden();
+        $this->putJson($guestBase.'/items/'.$f->claimedItem->id, ['name' => 'Hijack'])->assertForbidden();
+        $this->deleteJson($guestBase.'/items/'.$f->claimedItem->id)->assertForbidden();
+        $this->postJson($guestBase.'/lists/'.$f->list->id.'/items/reorder', ['item_ids' => []])->assertForbidden();
+        ListMember::query()->where('list_id', $f->list->id)->where('user_id', $f->owner->id)->update(['removed_at' => now()]);
+        $this->getJson($base.'/lists/'.$f->list->id)->assertNotFound();
+    }
+
+    public function test_admin_changes_roll_back_if_their_audit_cannot_be_recorded(): void
+    {
+        $before = WishList::query()->count();
+        ListEvent::creating(static function (ListEvent $event): void {
+            if ($event->type === ListEventType::AdminSetup) {
+                throw new \RuntimeException('Synthetic audit failure');
+            }
+        });
+        $this->withToken('test-token')->postJson('/api/v1/admin/users/'.$this->fixture->owner->id.'/lists', ['title' => 'Must roll back', 'occasion' => 'other'])->assertStatus(500);
+        $this->assertSame($before, WishList::query()->count());
+    }
+
+    /** @param array<string, mixed> $params */
+    private function rpc(string $method, array $params = []): TestResponse
+    {
+        $init = $this->withToken('test-token')->postJson('/api/v1/mcp', [
+            'jsonrpc' => '2.0', 'id' => 1, 'method' => 'initialize',
+            'params' => ['protocolVersion' => '2025-06-18', 'capabilities' => new \stdClass, 'clientInfo' => ['name' => 'test', 'version' => '1']],
+        ])->assertOk();
+        $headers = ['Mcp-Protocol-Version' => '2025-06-18', 'Mcp-Session-Id' => $init->headers->get('Mcp-Session-Id')];
+
+        return $this->postJson('/api/v1/mcp', ['jsonrpc' => '2.0', 'id' => 2, 'method' => $method, 'params' => (object) $params], $headers)->assertOk();
+    }
+}

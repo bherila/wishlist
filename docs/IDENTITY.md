@@ -206,3 +206,28 @@ example `https://app.example.test/auth`), and the deploy runs the provider's mig
 (`run-auth-manager-migrations: true` on the deploy action). An embedded instance can later
 move to a standalone deployment with its accounts intact. Prefer a standalone instance unless
 there is a reason not to: one deploy then carries both the application and everyone's sign-in.
+
+## Optional administrative owner setup through MCP
+
+An operator may explicitly opt in to trusting every current administrator of the
+configured provider for Wishlist owner setup. Set
+`WISHLIST_PROVIDER_ADMINISTRATION_ENABLED=true` and have the provider operator allow
+this application's exact static client ID in
+`AUTH_MANAGER_PROVIDER_AUTHORITY_CLIENTS`. Both switches are required; ordinary
+provider sign-in grants do not turn this on.
+
+After an administrator authenticates an MCP connection, its discovery and instructions
+include owner-setup tools. Start with `admin_users_search`, confirm the returned person,
+and use `admin_lists_list` / `admin_lists_get` to choose a list, or `admin_lists_create`
+to create one owned by that person. `admin_items_create`, `admin_items_update`,
+`admin_items_delete`, `admin_items_reorder` and `admin_lists_update` handle setup.
+Read tools in core listing mode are reached through `search_operations` and
+`call_operation`, as with other reads. Write tools are separate so clients can request
+confirmation. Connections need the appropriate list read/write OAuth scope.
+
+Only existing local accounts with an active provider binding may be selected. The
+administrator is not added as an owner or guest. Existing lists require the named
+person to be an owner, and results hide claims and family-only messages. Writes audit
+the real administrator and the owner. Disconnect/reconnect or refresh your client's
+tool list if it cached discovery before the feature was enabled. Provider authority
+is checked again on subsequent requests, so a cached tool cannot preserve removed access.

@@ -90,3 +90,27 @@ controller; [docs/IDENTITY.md](docs/IDENTITY.md)). What that trusts the provider
   forged `From` and their own `Authentication-Results: <id>; dmarc=pass` and skip the hold.
   Confirm the host's behaviour before setting the variable, by sending a message that
   carries a forged header and reading what arrives. Leave it unset when you cannot.
+
+## Optional provider-administrator owner setup
+
+`WISHLIST_PROVIDER_ADMINISTRATION_ENABLED=true` explicitly trusts active administrators
+of the configured identity provider for the administrative owner-setup operations.
+The provider must opt this application's static client into the additional native
+boolean `provider_administrator` on its authenticated identity-status response.
+Authority is bound to the exact configured provider and subject and rechecked per
+HTTP request. Missing claims, invalid responses and provider failures deny access.
+No local administrator flag or email allowlist is inferred or persisted.
+
+This is an application policy opt-in, distinct from ordinary sign-in or OAuth consent.
+The credential still needs `lists:read` or `lists:write`. Administrative operations
+are omitted from public OpenAPI, ordinary users' context, tool discovery, operation
+search and generated clients. Guessing an administrative tool or REST route does
+not bypass its runtime authorization.
+
+The delegated target must be an active account at this provider and an actual owner
+of each existing list. Setup can find existing local users and create, read or edit
+owned lists and their items. It cannot impersonate arbitrary operations, grant roles,
+create provider identities, claim gifts or read family-only conversations. Reads and
+write results use the owner projection. Every successful setup write records the
+actual administrator, target owner and operation in `list_events` in the same
+transaction; an audit failure rolls back the change.

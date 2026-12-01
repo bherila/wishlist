@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Api\V1\Auth;
 
 use App\Models\User;
+use App\Support\ProviderAdministration;
 use Bherila\McpLaravelBridge\Capabilities\AuthenticatedPrincipal;
 
 /**
@@ -45,7 +46,9 @@ final readonly class ApiPrincipal implements AuthenticatedPrincipal
 
     public function can(string $permission): bool
     {
-        return false;
+        return $permission === ProviderAdministration::PERMISSION
+            && $this->user !== null
+            && app(ProviderAdministration::class)->allows($this->user);
     }
 
     public function allowsGroup(?string $group): bool
