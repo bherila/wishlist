@@ -1,4 +1,4 @@
-import { Bell, Gift, Laptop, LayoutGrid, LogOut, Moon, Plus, Sun } from 'lucide-react';
+import { Bell, Bot, Gift, Laptop, LayoutGrid, LogOut, Moon, Plus, Sun } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
 import type { SwitcherApp } from '@/api/types';
@@ -16,6 +16,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
+import { AgentSetupDialog } from '@/wishlist/AgentSetupDialog';
 import { initials } from '@/wishlist/format';
 import { InstallPromptSlot } from '@/wishlist/InstallPromptSlot';
 
@@ -118,6 +119,7 @@ export default function Navbar({
   currentPath = typeof window !== 'undefined' ? window.location.pathname : '/',
 }: NavbarProps) {
   const [theme, setTheme] = useTheme();
+  const [agentSetupOpen, setAgentSetupOpen] = useState(false);
   const signOutForm = useRef<HTMLFormElement | null>(null);
 
   return (
@@ -193,6 +195,10 @@ export default function Navbar({
             <DropdownMenuContent align='end' className='min-w-60'>
               {userName ? <DropdownMenuLabel>{userName}</DropdownMenuLabel> : null}
               <DropdownMenuGroup>
+                <DropdownMenuItem className='min-h-11' onClick={() => setAgentSetupOpen(true)}>
+                  <Bot aria-hidden='true' />
+                  AI Agent
+                </DropdownMenuItem>
                 <DropdownMenuItem asChild>
                   <a href={notificationsUrl} className='min-h-11 text-foreground no-underline hover:no-underline'>
                     <Bell aria-hidden='true' />
@@ -218,6 +224,7 @@ export default function Navbar({
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
+          {agentSetupOpen ? <AgentSetupDialog onClose={() => setAgentSetupOpen(false)} /> : null}
           <form ref={signOutForm} method='post' action={signOutUrl} className='hidden'>
             <input type='hidden' name='_token' value={csrfToken} />
           </form>
