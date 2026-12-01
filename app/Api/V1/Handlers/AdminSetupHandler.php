@@ -20,6 +20,8 @@ use App\Models\ListEvent;
 use App\Models\User;
 use App\Models\WishList;
 use App\Support\ProviderAdministration;
+use BWH\Auth\OAuth\Session\ProviderIdentityStatusClient;
+use BWH\Auth\OAuth\Session\ProviderStatusUnavailable;
 use Closure;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -135,9 +137,18 @@ final class AdminSetupHandler extends Handler
         $id = $request->route('user');
         abort_unless(is_string($id) && preg_match('/^[1-9][0-9]{0,18}$/D', $id) === 1, 404);
 
-        return User::query()->whereNull('disabled_at')->whereNotNull('oauth_subject')
+        $owner = User::query()->whereNull('disabled_at')->whereNotNull('oauth_subject')
             ->where('oauth_subject', '<>', '')
             ->where('oauth_provider', config('bherila-auth.oauth_client.provider'))->whereKey($id)->firstOrFail();
+        $subject = $owner->oauth_subject;
+        abort_unless(is_string($subject) && $subject !== '', 404);
+        try {
+            abort_if(app(ProviderIdentityStatusClient::class)->status($subject) === null, 404);
+        } catch (ProviderStatusUnavailable) {
+            abort(503, 'The selected owner’s current provider access could not be verified.');
+        }
+
+        return $owner;
     }
 
     private function write(Request $request, User $owner, string $listId, string $operation, Closure $action, int $status = 200): JsonResponse

@@ -30,6 +30,8 @@ final class AdminSetupTest extends TestCase
 
     private bool $unavailable = false;
 
+    private ?string $inactiveSubject = null;
+
     /** @var array<string, mixed> */
     private array $statusOverrides = [];
 
@@ -48,7 +50,7 @@ final class AdminSetupTest extends TestCase
         $this->admin->forceFill(['oauth_provider' => 'example-id', 'oauth_subject' => 'admin-subject'])->save();
         Http::preventStrayRequests();
         Http::fake(['https://identity.example.test/api/reconciliation/identity-status' => fn (ClientRequest $request) => Http::response(array_replace([
-            'contract_version' => 1, 'active' => true, 'subject' => $request['subject'],
+            'contract_version' => 1, 'active' => $request['subject'] !== $this->inactiveSubject, 'subject' => $request['subject'],
             'credential_version' => 0, 'recovery_epoch' => 1,
             'provider_administrator' => $request['subject'] === 'admin-subject' ? $this->authority : false,
         ], $this->statusOverrides), $this->unavailable ? 503 : 200)]);
@@ -168,6 +170,14 @@ final class AdminSetupTest extends TestCase
         });
         $this->withToken('test-token')->postJson('/api/v1/admin/users/'.$this->fixture->owner->id.'/lists', ['title' => 'Must roll back', 'occasion' => 'other'])->assertStatus(500);
         $this->assertSame($before, WishList::query()->count());
+    }
+
+    public function test_a_target_whose_provider_access_ended_cannot_receive_admin_setup(): void
+    {
+        $this->inactiveSubject = $this->fixture->owner->oauth_subject;
+        $this->withToken('test-token')->postJson('/api/v1/admin/users/'.$this->fixture->owner->id.'/lists', ['title' => 'Inactive target', 'occasion' => 'other'])->assertNotFound();
+        $this->assertDatabaseMissing('wish_lists', ['title' => 'Inactive target']);
+        $this->getJson('/api/v1/admin/users/01/lists')->assertNotFound();
     }
 
     /** @param array<string, mixed> $params */

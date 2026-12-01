@@ -3,6 +3,7 @@
 namespace Tests\Support\OwnerSurfaces\Registrations;
 
 use App\Models\User;
+use Illuminate\Http\Client\Request as ClientRequest;
 use Illuminate\Support\Facades\Http;
 use Tests\Support\OwnerSurfaces\CensusFixture as F;
 use Tests\Support\OwnerSurfaces\OwnerSurface;
@@ -43,9 +44,9 @@ final class AdminSurfaces implements SurfaceRegistrations
                 ]);
                 $admin = User::factory()->create();
                 $admin->forceFill(['oauth_provider' => 'example-id', 'oauth_subject' => 'census-admin'])->save();
-                Http::fake(['https://identity.example.test/api/reconciliation/identity-status' => fn () => Http::response([
-                    'contract_version' => 1, 'active' => true, 'subject' => 'census-admin',
-                    'credential_version' => 0, 'recovery_epoch' => 1, 'provider_administrator' => true,
+                Http::fake(['https://identity.example.test/api/reconciliation/identity-status' => fn (ClientRequest $request) => Http::response([
+                    'contract_version' => 1, 'active' => true, 'subject' => $request['subject'],
+                    'credential_version' => 0, 'recovery_epoch' => 1, 'provider_administrator' => $request['subject'] === 'census-admin',
                 ])]);
 
                 $response = $test->actingAs($admin)->withCredentials()
