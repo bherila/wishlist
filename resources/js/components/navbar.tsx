@@ -7,6 +7,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuGroup,
+  DropdownMenuGroupLabel,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
@@ -161,18 +162,20 @@ export default function Navbar({
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align='end' className='min-w-60'>
-                <DropdownMenuLabel>Family apps</DropdownMenuLabel>
-                {apps.map((app) => (
-                  <DropdownMenuItem key={app.url} asChild>
-                    <a href={app.url} className='flex min-h-11 flex-col items-start gap-0 text-foreground no-underline hover:no-underline'>
-                      <span className='font-medium'>
-                        {app.name}
-                        {app.current ? <span className='ml-1.5 text-xs text-muted-foreground'>(this app)</span> : null}
-                      </span>
-                      {app.description ? <span className='text-xs text-muted-foreground'>{app.description}</span> : null}
-                    </a>
-                  </DropdownMenuItem>
-                ))}
+                <DropdownMenuGroup>
+                  <DropdownMenuGroupLabel>Family apps</DropdownMenuGroupLabel>
+                  {apps.map((app) => (
+                    <DropdownMenuItem key={app.url} asChild>
+                      <a href={app.url} className='flex min-h-11 flex-col items-start gap-0 text-foreground no-underline hover:no-underline'>
+                        <span className='font-medium'>
+                          {app.name}
+                          {app.current ? <span className='ml-1.5 text-xs text-muted-foreground'>(this app)</span> : null}
+                        </span>
+                        {app.description ? <span className='text-xs text-muted-foreground'>{app.description}</span> : null}
+                      </a>
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuGroup>
               </DropdownMenuContent>
             </DropdownMenu>
           ) : null}
@@ -199,8 +202,8 @@ export default function Navbar({
                 <InstallPromptSlot variant='menu' />
               </DropdownMenuGroup>
               <DropdownMenuSeparator />
-              <DropdownMenuLabel className='text-xs font-normal text-muted-foreground'>Appearance</DropdownMenuLabel>
               <DropdownMenuRadioGroup value={theme} onValueChange={(v: unknown) => setTheme(v as ThemeMode)}>
+                <DropdownMenuGroupLabel className='text-xs font-normal text-muted-foreground'>Appearance</DropdownMenuGroupLabel>
                 {THEMES.map(({ value, label, Icon }) => (
                   <DropdownMenuRadioItem key={value} value={value} className='min-h-11'>
                     <Icon aria-hidden='true' />
