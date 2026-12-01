@@ -29,6 +29,10 @@ final class OpenApiController
 
     public function __invoke(OperationRegistry $registry): JsonResponse
     {
-        return new JsonResponse(self::builder($registry)->full(), 200, ['Cache-Control' => 'public, max-age=300'], JSON_UNESCAPED_SLASHES);
+        // Public documentation never advertises administrative operations. Authenticated
+        // administrators discover their available tools through MCP and client.ts.
+        $public = (new OperationRegistry)->register(...array_values(array_filter($registry->all(), static fn ($operation): bool => ! str_starts_with($operation->id, 'admin.'))));
+
+        return new JsonResponse(self::builder($public)->full(), 200, ['Cache-Control' => 'public, max-age=300'], JSON_UNESCAPED_SLASHES);
     }
 }

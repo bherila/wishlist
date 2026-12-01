@@ -5,6 +5,7 @@ namespace App\Domain\Lists;
 /** The kinds of row in the append-only list_events audit. Never exposed to owners. */
 enum ListEventType: string
 {
+    case AdminSetup = 'admin_setup';
     case Claimed = 'claimed';
     case ClaimChanged = 'claim_changed';
     case Released = 'released';

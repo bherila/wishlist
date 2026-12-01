@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Api\V1;
 
+use App\Api\V1\Handlers\AdminSetupHandler;
 use App\Api\V1\Handlers\ClaimHandler;
 use App\Api\V1\Handlers\ContextHandler;
 use App\Api\V1\Handlers\ItemHandler;
@@ -12,6 +13,7 @@ use App\Api\V1\Handlers\MemberHandler;
 use App\Api\V1\Handlers\MessageHandler;
 use App\Api\V1\Handlers\NotificationHandler;
 use App\Domain\Lists\Projections\ListProjection;
+use App\Support\ProviderAdministration;
 use Bherila\McpLaravelBridge\Capabilities\Effect;
 use Bherila\McpLaravelBridge\Capabilities\McpBinding;
 use Bherila\McpLaravelBridge\Capabilities\Operation;
@@ -114,10 +116,41 @@ final class Operations
         ];
         $empty = Schema::object([]);
         $none = self::data(['type' => 'null']);
+        $ownerId = Schema::integer('The user id returned by admin_users_search. This person must own the named list.', 1);
+        $adminRead = new Requirement(['lists:read'], permissions: [ProviderAdministration::PERMISSION]);
+        $adminWrite = new Requirement(['lists:write'], permissions: [ProviderAdministration::PERMISSION]);
 
         return [
             self::op('context.get', 'Get context', 'Who you are, the scopes this credential carries, and which operations are withheld from it and why. Call this first.',
                 Effect::Read, Requirement::authenticated(), 'GET', '/context', [ContextHandler::class, 'show'], $empty, self::data(self::contextSchema())),
+
+            self::op('admin.users.search', 'Find a wishlist owner', 'Find existing users by name or email (at most 25); narrow the search if needed. Administrator only. Use the returned id for owner setup.',
+                Effect::Read, $adminRead, 'GET', '/admin/users', [AdminSetupHandler::class, 'users'],
+                Schema::object(['q' => Schema::string(120, min: 2)], ['q']), self::data(Schema::list(self::personSchema(), 25))),
+            self::op('admin.lists.list', 'List another user’s wishlists', 'Lists owned by the selected user, including archived lists. Owner view only: no gift claims or guest-only messages.',
+                Effect::Read, $adminRead, 'GET', '/admin/users/{user}/lists', [AdminSetupHandler::class, 'lists'],
+                Schema::object(['user' => $ownerId], ['user']), self::data(Schema::list($summary, 500))),
+            self::op('admin.lists.get', 'Read a wishlist for owner setup', 'Read as the selected owner. Never exposes claims or family-only messages. Administrator only.',
+                Effect::Read, $adminRead, 'GET', '/admin/users/{user}/lists/{list}', [AdminSetupHandler::class, 'show'],
+                Schema::object(['user' => $ownerId, 'list' => $listId], ['user', 'list']), self::data($detail)),
+            self::op('admin.lists.create', 'Create a wishlist for another user', 'Create a list owned by the selected user, not the administrator. Confirm the intended owner and list details before creating it. Audited owner setup only.',
+                Effect::LocalWrite, $adminWrite, 'POST', '/admin/users/{user}/lists', [AdminSetupHandler::class, 'create'],
+                Schema::object(['user' => $ownerId, ...$listFields], ['user', 'title', 'occasion']), self::data($detail), [201]),
+            self::op('admin.lists.update', 'Edit another user’s wishlist', 'Edit a list the selected user owns. Confirm the owner and changes first. Administrator only; audited.',
+                Effect::LocalWrite, $adminWrite, 'PUT', '/admin/users/{user}/lists/{list}', [AdminSetupHandler::class, 'update'],
+                Schema::object(['user' => $ownerId, 'list' => $listId, ...$listFields], ['user', 'list']), self::data($detail), idempotent: true),
+            self::op('admin.items.create', 'Add an item for another user', 'Add an item to a list the selected user owns. Confirm the owner, list and item first. Administrator only; audited.',
+                Effect::LocalWrite, $adminWrite, 'POST', '/admin/users/{user}/lists/{list}/items', [AdminSetupHandler::class, 'addItem'],
+                Schema::object(['user' => $ownerId, 'list' => $listId, ...$itemFields], ['user', 'list', 'name']), self::data($item), [201]),
+            self::op('admin.items.update', 'Edit an item for another user', 'Edit an item on a list the selected user owns. Owner view only. Administrator only; audited.',
+                Effect::LocalWrite, $adminWrite, 'PUT', '/admin/users/{user}/items/{item}', [AdminSetupHandler::class, 'updateItem'],
+                Schema::object(['user' => $ownerId, 'item' => $itemId, ...$itemFields], ['user', 'item']), self::data($item), idempotent: true),
+            self::op('admin.items.delete', 'Remove an item for another user', 'Remove an item on a list the selected user owns. Confirm this deletion first. Administrator only; audited.',
+                Effect::Destructive, $adminWrite, 'DELETE', '/admin/users/{user}/items/{item}', [AdminSetupHandler::class, 'deleteItem'],
+                Schema::object(['user' => $ownerId, 'item' => $itemId], ['user', 'item']), $none),
+            self::op('admin.items.reorder', 'Order items for another user', 'Reorder all items on a list the selected user owns. Administrator only; audited.',
+                Effect::LocalWrite, $adminWrite, 'POST', '/admin/users/{user}/lists/{list}/items/reorder', [AdminSetupHandler::class, 'reorder'],
+                Schema::object(['user' => $ownerId, 'list' => $listId, 'item_ids' => Schema::list($itemId, 2000)], ['user', 'list', 'item_ids']), $none, idempotent: true),
 
             self::op('lists.list', 'List lists', 'Your own lists (mine) and the lists shared with you (shared). Your own lists never show claim data.',
                 Effect::Read, new Requirement(['lists:read']), 'GET', '/lists', [ListHandler::class, 'index'], $empty,

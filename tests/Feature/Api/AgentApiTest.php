@@ -49,7 +49,10 @@ final class AgentApiTest extends TestCase
 
         $ids = array_map(static fn ($operation): string => $operation->id, $registry->all());
         $this->assertSame([
-            'context.get', 'lists.list', 'lists.get', 'lists.create', 'lists.update', 'lists.archive',
+            'context.get',
+            'admin.users.search', 'admin.lists.list', 'admin.lists.get', 'admin.lists.create', 'admin.lists.update',
+            'admin.items.create', 'admin.items.update', 'admin.items.delete', 'admin.items.reorder',
+            'lists.list', 'lists.get', 'lists.create', 'lists.update', 'lists.archive',
             'items.create', 'items.update', 'items.delete', 'items.reorder', 'items.follow', 'items.unfollow',
             'claims.claim', 'claims.release', 'messages.list', 'messages.post', 'members.list', 'members.invite', 'members.resend', 'members.remove',
             'invites.suggest', 'notifications.preferences.get', 'notifications.preferences.update',
@@ -174,7 +177,8 @@ final class AgentApiTest extends TestCase
             }
         }
         $ids = array_map(static fn ($operation): string => $operation->id, app(OperationRegistry::class)->all());
-        $this->assertEqualsCanonicalizing($ids, $seen);
+        $this->assertEqualsCanonicalizing(array_values(array_filter($ids, static fn (string $id): bool => ! str_starts_with($id, 'admin.'))), $seen);
+        $this->assertStringNotContainsString('/admin/', (string) json_encode($document));
 
         // Valid JSON, no host-specific literal beyond the configured application URL.
         $this->assertJson((string) json_encode($document));
