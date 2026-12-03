@@ -1,6 +1,6 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
-import type { InviteResult } from '@/api/types';
+import type { InviteResult, Member, MemberInvitation } from '@/api/types';
 import { ApiError } from '@/fetchWrapper';
 import { type InviteClient, InviteDialog } from '@/wishlist/InviteDialog';
 
@@ -11,6 +11,7 @@ function client(invite: InviteClient['invite']): InviteClient {
     listMembers: jest.fn(() => Promise.resolve([])),
     resend: jest.fn(),
     remove: jest.fn(),
+    invitation: jest.fn(),
   };
 }
 
@@ -69,5 +70,120 @@ describe('InviteDialog results', () => {
     const c = client(jest.fn(() => Promise.reject(new ApiError('Too Many Attempts.', 429, null))));
     await sendTo(c, ['a@example.test']);
     expect(await screen.findByRole('list', { name: 'Invitation results' })).toHaveTextContent('Invitation limit reached');
+  });
+});
+
+describe('InviteDialog member list', () => {
+  const at = '2026-11-20T10:00:00Z';
+  const member = (id: number, status: Member['status'], extra: Partial<Member> = {}): Member => ({
+    id,
+    name: status === 'pending_signup' || status === 'retrying' ? null : `Person ${id}`,
+    email: `p${id}@example.test`,
+    role: 'guest',
+    status,
+    invited_at: at,
+    joined_at: status === 'joined' ? at : null,
+    ...extra,
+  });
+  const invitation = (id: number, delivery: MemberInvitation['delivery'], link: string | null = null): MemberInvitation => ({
+    member_id: id,
+    status: 'pending_signup',
+    delivery,
+    retryable: delivery === 'retrying' || delivery === 'failed',
+    link,
+  });
+
+  function membersClient(members: Member[], invitations: Record<number, MemberInvitation>): InviteClient {
+    return {
+      suggest: jest.fn(() => Promise.resolve([])),
+      invite: jest.fn(),
+      listMembers: jest.fn(() => Promise.resolve(members)),
+      resend: jest.fn(() => Promise.resolve({})),
+      remove: jest.fn(() => Promise.resolve(null)),
+      invitation: jest.fn((m: Member) => Promise.resolve(invitations[Number(m.id)] ?? invitation(Number(m.id), 'sent'))),
+    };
+  }
+
+  const row = (email: string) => screen.getByText(email).closest('li') as HTMLElement;
+
+  it('shows each status, and looks up the invitation only for pending sign-ups', async () => {
+    const members = [
+      member(1, 'joined', { role: 'owner' }),
+      member(2, 'joined'),
+      member(3, 'invited'),
+      member(4, 'pending_signup'),
+      member(5, 'retrying'),
+      member(6, 'pending_signup'),
+      member(7, 'pending_signup'),
+    ];
+    const c = membersClient(members, { 4: invitation(4, 'sent'), 5: invitation(5, 'retrying'), 6: invitation(6, 'failed'), 7: invitation(7, 'link_only') });
+    render(<InviteDialog open onOpenChange={jest.fn()} listTitle='Wedding' client={c} />);
+
+    expect(await screen.findByText("Couldn't send sign-up invite")).toBeInTheDocument();
+    expect(row('p1@example.test')).toHaveTextContent('Owner');
+    expect(row('p2@example.test')).toHaveTextContent('Joined');
+    expect(row('p3@example.test')).toHaveTextContent('not opened');
+    expect(row('p4@example.test')).toHaveTextContent('Sign-up invite sent');
+    expect(row('p5@example.test')).toHaveTextContent('Retrying sign-up invite');
+    expect(row('p7@example.test')).toHaveTextContent('Share the sign-up link');
+
+    const looked = (c.invitation as jest.Mock).mock.calls.map(([m]: [Member]) => Number(m.id)).sort((a: number, b: number) => a - b);
+    expect(looked).toEqual([4, 5, 6, 7]);
+    // A joined owner (you) has no actions; a joined guest can be removed but not resent.
+    expect(within(row('p1@example.test')).queryByRole('button')).toBeNull();
+    expect(within(row('p2@example.test')).queryByRole('button', { name: /Resend/ })).toBeNull();
+    expect(within(row('p3@example.test')).getByRole('button', { name: /Resend/ })).toBeInTheDocument();
+  });
+
+  it('offers the sign-up link only where the route returned one, and copies it', async () => {
+    const writeText = jest.fn(() => Promise.resolve());
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    const c = membersClient([member(4, 'pending_signup'), member(5, 'pending_signup')], {
+      4: invitation(4, 'link_only', 'https://id.example.test/invitations/abc'),
+      5: invitation(5, 'sent', null),
+    });
+    render(<InviteDialog open onOpenChange={jest.fn()} listTitle='Wedding' client={c} />);
+
+    const copy = await screen.findByRole('button', { name: 'Copy sign-up link for p4@example.test' });
+    expect(within(row('p5@example.test')).queryByRole('button', { name: /Copy sign-up link/ })).toBeNull();
+    // The link is never rendered as text unless copying fails.
+    expect(screen.queryByDisplayValue('https://id.example.test/invitations/abc')).toBeNull();
+
+    fireEvent.click(copy);
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith('https://id.example.test/invitations/abc'));
+    expect(await screen.findByRole('button', { name: 'Copied the sign-up link for p4@example.test' })).toHaveTextContent('Copied');
+  });
+
+  it('shows the link to copy by hand when the clipboard is unavailable', async () => {
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: jest.fn(() => Promise.reject(new Error('denied'))) }, configurable: true });
+    const c = membersClient([member(4, 'pending_signup')], { 4: invitation(4, 'sent', 'https://id.example.test/invitations/abc') });
+    render(<InviteDialog open onOpenChange={jest.fn()} listTitle='Wedding' client={c} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: /Copy sign-up link/ }));
+    expect(await screen.findByDisplayValue('https://id.example.test/invitations/abc')).toHaveAttribute('readonly');
+  });
+
+  it('resends, refreshes the status and confirms only when it went out', async () => {
+    const members = [member(5, 'retrying')];
+    const c = membersClient(members, { 5: invitation(5, 'retrying') });
+    (c.listMembers as jest.Mock).mockImplementationOnce(() => Promise.resolve(members)).mockImplementation(() => Promise.resolve([member(5, 'pending_signup')]));
+    (c.invitation as jest.Mock).mockImplementationOnce(() => Promise.resolve(invitation(5, 'retrying'))).mockImplementation(() => Promise.resolve(invitation(5, 'sent')));
+    render(<InviteDialog open onOpenChange={jest.fn()} listTitle='Wedding' client={c} />);
+
+    expect(await screen.findByText('Retrying sign-up invite')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Resend/ }));
+    expect(await screen.findByRole('button', { name: /Sent again/ })).toBeInTheDocument();
+    expect(c.resend).toHaveBeenCalledWith(expect.objectContaining({ id: 5 }));
+    expect(row('p5@example.test')).toHaveTextContent('Sign-up invite sent');
+  });
+
+  it('reports a failed resend without claiming it was sent', async () => {
+    const c = membersClient([member(3, 'invited')], {});
+    (c.resend as jest.Mock).mockImplementation(() => Promise.reject(new ApiError('Too Many Attempts.', 429, null)));
+    render(<InviteDialog open onOpenChange={jest.fn()} listTitle='Wedding' client={c} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: /Resend/ }));
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Sent again/ })).toBeNull();
   });
 });

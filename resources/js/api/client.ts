@@ -19,6 +19,7 @@ import type {
   ListInput,
   ListsIndex,
   Member,
+  MemberInvitation,
   Message,
   MessageInput,
   MessageThread,
@@ -116,6 +117,13 @@ export const api = {
   removeMember: (list: Ulid, member: string | number) => del<null>(paths.member(list, member)),
   /** `invites.suggest` */
   suggestInvites: (list: Ulid, q: string) => get<InviteSuggestion[]>(paths.inviteSuggest(list, q)),
+
+  /**
+   * Not an API operation: the session-only web route for a pending member's invitation state,
+   * which carries the sign-up link for the inviter alone. No agent token can reach it.
+   */
+  memberInvitation: (list: Ulid, member: string | number) =>
+    get<MemberInvitation>(`/lists/${seg(list)}/members/${seg(String(member))}/invitation`),
 };
 
 export type Api = typeof api;

@@ -117,6 +117,9 @@ Both the list and the card share `ListBase`:
 - `pending_signup`: no account yet.
 - `invited`: bound to an account but not opened yet.
 - `joined`: has opened the list.
+- `retrying` (owners only): `pending_signup`, and the identity provider was unavailable or busy, so the queue is still trying to create the sign-up invitation. Guests see `pending_signup`.
+
+The invite dialog shows each status with Resend and Remove. For a pending sign-up it also reads `GET /lists/{list}/members/{member}/invitation` (session only, not an API operation) for the delivery state, and offers **Copy sign-up link** only when that route returned the link, which it does for the owner whose request produced it and no one else.
 
 `email` is shown to owners, and to each member for their own row. For other viewers it is null.
 
@@ -166,7 +169,7 @@ All events dispatch after the transaction commits. The domain defines and fires 
 | `InvitationRequested` | `member`, `list`, `inviter`, `resend`, `note`; `hasAccount()` | Send the invitation; for a pending row, call the provider. |
 | `ItemChangedAfterClaim` | `item`, `editor`, `change` (`updated`/`deleted`), `claimerIds`, `notice` | `notice` has already gone out through `MessagePosted`, so don't email it twice. |
 | `ItemAdded` | `item`, `owner` | For "new items on shared lists". |
-| `MemberRemoved` | `member`, `remover` | Rotate the member's reply tokens, and revoke a pending provider invitation. |
+| `MemberRemoved` | `member`, `remover`, `providerInvitationId` | Rotate the member's reply tokens, and revoke the pending provider invitation the removal ended (captured at removal, so a late revoke never touches a re-invitation). |
 
 The listeners are in `app/Listeners/Lists`, registered by event discovery
 (`tests/Feature/Lists/ListenerRegistrationTest.php` pins each event's listeners, once):
@@ -175,10 +178,19 @@ The listeners are in `app/Listeners/Lists`, registered by event discovery
 |---|---|---|
 | `MessagePosted` | `SendMessageNotifications` (queued) | `ThreadMessageMail` to each follower that `MessageRecipients`, the mail `RecipientPolicy` and `ListViewer::canRead()` all allow, each with its own Reply-To token and one-click unsubscribe; `MessagePush` through `SendsPush` with `AudiencePushPolicy`. |
 | `InvitationRequested` | `SendInvitation` (queued) | Account here: `InvitationMail` (co-owner copy for an owner) and `InvitationPush`. No account: the provider invitation (`docs/IDENTITY.md`); its state is on the member row (`provider_invitation_*`). |
-| `ItemAdded` | `QueueNewItemsAnnouncement` | Schedules `AnnounceNewItems`, one digest per list 10 minutes out, to joined guests who turned "new items" on. |
+| `ItemAdded` | `QueueNewItemsAnnouncement` | Schedules `AnnounceNewItems`, one digest per list 10 minutes out, to joined guests who turned "new items" on. Each guest's sent-marker (`notification_deliveries`, per channel) is written after their send, and the list's marker only after everyone is handled, so a retry after a failure tells the rest and nobody twice. |
 | `MemberRemoved` | `RevokeRemovedMemberReplyTokens` (sync), `RevokeProviderInvitation` (queued) | Reply addresses for that list stop at once; a pending provider invitation is revoked. |
 | `ItemClaimed`, `ItemReleased` | none | A claim notifies nobody: never an owner, and not co-guests either (they see it on the list). |
 | `ItemChangedAfterClaim` | none | The notice is a message and goes out once, through `MessagePosted`. |
+
+**The week-before reminder** is scheduled, not an event: `lists:send-reminders` runs
+`App\Jobs\SendEventReminders` daily (16:00 UTC). For each open list whose `event_date` is seven
+days out, each joined guest whose account can sign in gets one `EventReminderMail` and/or one
+`EventReminderPush`, per their `reminders` email and push switches. Only a guest's copy says
+"2 of 3 still available": both read the list through the recipient's own projection, and an
+owner's copy (which the job never sends) has list fields only. Owners get nothing from it. A
+sent-marker per (list, guest, channel) holding the date makes it idempotent per date: a rerun or a
+retry after a failure reminds nobody twice, and a moved date gets its own reminder.
 
 Every listener respects `notification_preferences` per channel: the mail side checks the email
 switch, and `SendsPush` the push switch.

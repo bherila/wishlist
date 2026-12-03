@@ -448,7 +448,7 @@ final class Operations
             'email' => Schema::string(254, 'Shown to owners, and to each member for their own row.', nullable: true),
             'name' => Schema::string(255, nullable: true),
             'role' => Schema::enum(['owner', 'guest']),
-            'status' => Schema::enum(['joined', 'invited', 'pending_signup'], 'invited: has an account, has not opened the list; pending_signup: no account yet.'),
+            'status' => Schema::enum(['joined', 'invited', 'pending_signup', 'retrying'], 'invited: has an account, has not opened the list; pending_signup: no account yet; retrying (owners only): no account yet, and the sign-up invitation is waiting for the identity provider.'),
             'invited_at' => Schema::dateTime(nullable: true),
             'joined_at' => Schema::dateTime(nullable: true),
         ], ['id', 'user_id', 'email', 'name', 'role', 'status', 'invited_at', 'joined_at']);

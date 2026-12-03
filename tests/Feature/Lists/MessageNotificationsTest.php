@@ -97,6 +97,24 @@ final class MessageNotificationsTest extends WiringTestCase
         $this->assertCount(1, $this->push->to($third));
     }
 
+    public function test_a_disabled_account_gets_no_message_mail_or_push_in_either_lane(): void
+    {
+        // Still a member and a follower, still holding a push device: only the account is disabled.
+        $this->otherGuest->forceFill(['disabled_at' => now()])->save();
+        $this->coOwner->forceFill(['disabled_at' => now()])->save();
+
+        app(PostMessage::class)->handle($this->guest, $this->item, ['body' => 'Family only', 'audience' => 'guests']);
+        app(PostMessage::class)->handle($this->guest, $this->item, ['body' => 'For the owners', 'audience' => 'everyone']);
+
+        $this->assertSame([], $this->push->to($this->otherGuest));
+        $this->assertSame([], $this->push->to($this->coOwner));
+        $this->assertNotContains('gary@example.test', $this->mailedTo());
+        $this->assertNotContains('oscar@example.test', $this->mailedTo());
+        // The enabled owner still hears the question, so the lanes themselves still deliver.
+        $this->assertSame(['For the owners'], array_column($this->push->to($this->owner), 'body'));
+        $this->assertContains('olive@example.test', $this->mailedTo());
+    }
+
     public function test_claims_and_releases_notify_nobody(): void
     {
         app(ClaimItem::class)->handle($this->guest, $this->item);
