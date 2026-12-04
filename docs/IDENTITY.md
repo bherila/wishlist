@@ -223,7 +223,7 @@ included in the policy, and registration, PKCE, scope and REST/MCP audience chec
 `OAuthConsentPolicyTest` covers the allowlist boundary. The hosted Chromium tests follow real
 approval and cancellation across origins; approval then exchanges the code, connects to MCP,
 refreshes, and verifies that the MCP token cannot open the REST resource. They use ephemeral keys
-and a disposable SQLite database, and intercept only the synthetic external callback.
+and a disposable SQLite database, and serve the synthetic callback from a second loopback origin.
 
 ## Optional administrative owner setup through MCP
 
