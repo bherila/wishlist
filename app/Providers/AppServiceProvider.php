@@ -5,6 +5,7 @@ namespace App\Providers;
 use App\Api\V1\Auth\ApiPrincipalResolver;
 use App\Api\V1\Auth\InternalApiDispatch;
 use App\Api\V1\Operations;
+use App\Csp\OAuthConsentRedirect;
 use App\Listeners\UpdateLastLoginDate;
 use App\Mail\MailTransports;
 use App\Push\MinishlinkTransport;
@@ -60,6 +61,7 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         RateLimits::register();
+        View::composer('bherila-auth::oauth.authorize', OAuthConsentRedirect::class);
         OperationRoutes::macro();
 
         // The app switcher: the applications the provider listed at sign-in, kept in the

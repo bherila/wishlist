@@ -207,6 +207,24 @@ example `https://app.example.test/auth`), and the deploy runs the provider's mig
 move to a standalone deployment with its accounts intact. Prefer a standalone instance unless
 there is a reason not to: one deploy then carries both the application and everyone's sign-in.
 
+## Agent OAuth consent and browser redirects
+
+The agent authorization server is separate from provider sign-in: the provider authenticates a
+person, then this application issues the agent's scoped, resource-bound credential.
+
+Chromium checks `form-action` across the redirects after the consent form submits. A blanket
+`form-action 'self'` lets approval issue a code but blocks the browser from returning it to an
+external client. `OAuthConsentRedirect` captures the selected callback only when Passport renders
+its validated consent view. The CSP preset admits that callback's origin for form submission on
+that page alone; unrelated pages retain their policy. It uses the same redirect validator as
+Passport, including native loopback port changes. Callback query values, codes and state are never
+included in the policy, and registration, PKCE, scope and REST/MCP audience checks remain in force.
+
+`OAuthConsentPolicyTest` covers the allowlist boundary. The hosted Chromium tests follow real
+approval and cancellation across origins; approval then exchanges the code, connects to MCP,
+refreshes, and verifies that the MCP token cannot open the REST resource. They use ephemeral keys
+and a disposable SQLite database, and intercept only the synthetic external callback.
+
 ## Optional administrative owner setup through MCP
 
 An operator may explicitly opt in to trusting every current administrator of the

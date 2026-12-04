@@ -1,3 +1,4 @@
+import { generateKeyPairSync } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -7,6 +8,12 @@ const PORT = 8765;
 const baseURL = `http://127.0.0.1:${PORT}`;
 // A throwaway database, recreated on every run. Never the development database.
 const database = join(tmpdir(), 'wishlist-e2e.sqlite');
+// Ephemeral keys belong only to this disposable HTTP server, never storage/ or a deployed app.
+const oauthKeys = generateKeyPairSync('rsa', {
+  modulusLength: 2048,
+  privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+  publicKeyEncoding: { type: 'spki', format: 'pem' },
+});
 
 // The server is `php artisan serve --no-reload` (so the environment below reaches it) on a
 // fresh, seeded SQLite file. The test-only sign-in route (routes/e2e.php) exists only
@@ -16,6 +23,8 @@ const serverEnv: Record<string, string> = {
   E2E_LOGIN_ENABLED: 'true',
   APP_DEBUG: 'false',
   APP_URL: baseURL,
+  PASSPORT_PRIVATE_KEY: oauthKeys.privateKey,
+  PASSPORT_PUBLIC_KEY: oauthKeys.publicKey,
   DB_CONNECTION: 'sqlite',
   DB_DATABASE: database,
   SESSION_DRIVER: 'database',
