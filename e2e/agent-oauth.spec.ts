@@ -6,9 +6,10 @@ import { OWNER, signedInPage } from './support';
 
 for (const approve of [true, false]) {
   test(`agent OAuth consent ${approve ? 'authorizes and connects MCP' : 'cancels'} across origins`, async ({ browser }, testInfo) => {
-    const { context, page } = await signedInPage(browser, testInfo, OWNER.email);
+    const { context, page } = await signedInPage(browser, testInfo, OWNER.email, { serviceWorkers: 'block' });
     const origin = new URL(page.url()).origin;
     const redirectUri = 'https://agent.example.test/oauth/callback';
+    // Block service workers in this context so the callback cannot bypass request interception.
     // A real cross-origin navigation, intercepted before networking. Chromium still enforces CSP.
     await context.route(`${redirectUri}**`, async (route) => {
       await route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Synthetic agent callback</title><p>Callback received</p>' });
