@@ -3,14 +3,17 @@
     "name": "bherila/wishlist",
     "type": "project",
     "description": "Wishlist",
-    "keywords": ["laravel", "framework"],
+    "keywords": [
+        "laravel",
+        "framework"
+    ],
     "license": "MIT",
     "require": {
         "php": "^8.5",
-        "bherila/auth-laravel": "^0.32.2",
+        "bherila/auth-laravel": "^0.32.10",
         "bherila/mcp-laravel-bridge": "^0.7.0",
         "erusev/parsedown": "^1.8",
-        "laravel/framework": "^13.44.1",
+        "laravel/framework": "^13.45.0",
         "laravel/passport": "^13.0",
         "laravel/tinker": "^3.2",
         "league/flysystem-aws-s3-v3": "^3.35.3",
@@ -32,7 +35,7 @@
         "laravel/sail": "^1.71",
         "mockery/mockery": "^1.6.15",
         "nunomaduro/collision": "^8.9.6",
-        "phpunit/phpunit": "^13.4.8"
+        "phpunit/phpunit": "^13.5.1"
     },
     "autoload": {
         "psr-4": {
