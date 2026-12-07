@@ -2,11 +2,10 @@
 
 namespace App\Api\V1\Handlers;
 
+use App\Http\Requests\UpdateAiKeyRequest;
 use App\Models\UserAiKey;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Validator;
-use Illuminate\Validation\Rule;
 
 /**
  * ai_key.*: the caller's own model key for the duplicate check (config/duplicate_check.php),
@@ -20,14 +19,10 @@ final class AiKeyHandler extends Handler
         return $this->data($this->summary(UserAiKey::query()->find($this->actor($request)->id)));
     }
 
-    public function update(Request $request): JsonResponse
+    public function update(UpdateAiKeyRequest $request): JsonResponse
     {
-        $data = Validator::make($this->input($request), [
-            'provider' => ['required', 'string', Rule::in(UserAiKey::PROVIDERS)],
-            'api_key' => ['required', 'string', 'min:8', 'max:500', 'regex:/^\S+$/'],
-            'model' => ['sometimes', 'nullable', 'string', 'max:100'],
-            'region' => ['sometimes', 'nullable', 'string', 'max:32', 'regex:/^[a-z0-9-]+$/'],
-        ])->validate();
+        /** @var array{provider: string, api_key: string, model?: string|null, region?: string|null} $data */
+        $data = $request->validated();
 
         $key = UserAiKey::query()->updateOrCreate(['user_id' => $this->actor($request)->id], [
             'provider' => $data['provider'],
