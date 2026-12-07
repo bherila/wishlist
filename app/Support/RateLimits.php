@@ -57,6 +57,12 @@ final class RateLimits
     /** Invitation link reads one account may make per minute. */
     public const INVITATION_LINKS_PER_MINUTE = 30;
 
+    /**
+     * Brevo inbound webhook deliveries one address may make per minute. Brevo retries a
+     * 429 (10 minutes later, then 1, 2 and 8 hours), so a burst is delayed, not lost.
+     */
+    public const BREVO_INBOUND_PER_MINUTE = 60;
+
     public static function register(): void
     {
         RateLimiter::for('api', fn (Request $request): Limit => app(InternalApiDispatch::class)->principal() !== null
@@ -109,6 +115,9 @@ final class RateLimits
             ->by('ip:'.$request->ip()));
         RateLimiter::for('invitation-links', fn (Request $request): Limit => Limit::perMinute(self::INVITATION_LINKS_PER_MINUTE)
             ->by(self::actor($request)));
+        // Brevo's inbound webhook, before its token is checked: a guess costs a request.
+        RateLimiter::for('inbound-mail-brevo', fn (Request $request): Limit => Limit::perMinute(self::BREVO_INBOUND_PER_MINUTE)
+            ->by('ip:'.$request->ip()));
     }
 
     private static function registerPush(): void

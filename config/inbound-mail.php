@@ -24,8 +24,12 @@ return [
     // thread root stays the same and existing conversations keep threading.
     'message_id_domain' => env('MAIL_MESSAGE_ID_DOMAIN'),
 
-    // imap, or null (nothing is fetched). brevo and ses are documented stubs.
-    'driver' => env('MAIL_INBOUND_DRIVER', 'imap'),
+    // Where replies come from: imap (the scheduler polls a mailbox), brevo (Brevo's
+    // inbound parsing pushes to a webhook, and the poll does nothing), or null. ses is a
+    // documented stub. MAIL_INBOUND_DRIVER is accepted as an older spelling. The Brevo
+    // webhook answers whenever MAIL_INBOUND_BREVO_TOKEN is set, whatever this says, so a
+    // mailbox can keep draining by IMAP while new replies arrive through Brevo.
+    'driver' => env('MAIL_INBOUND_SOURCE', env('MAIL_INBOUND_DRIVER', 'imap')),
 
     'imap' => [
         'host' => env('MAIL_INBOUND_IMAP_HOST'),
@@ -67,6 +71,13 @@ return [
 
     // Brevo inbound parsing (docs/MAIL.md, "Brevo inbound parsing").
     'brevo' => [
+        // The webhook's shared secret. Unset, POST /api/inbound-mail/brevo answers 404.
+        'token' => env('MAIL_INBOUND_BREVO_TOKEN'),
+
+        // Largest webhook body read, in bytes; a bigger one is refused with 413. Brevo's
+        // JSON carries the text and HTML bodies and headers, never attachment content.
+        'max_request_bytes' => (int) env('MAIL_INBOUND_BREVO_MAX_REQUEST_BYTES', 12 * 1024 * 1024),
+
         // The authserv-id of an Authentication-Results header Brevo's own MX adds to the
         // headers it delivers, trusted only after the forged-header test in SECURITY.md.
         // Brevo documents no such header; leave this unset until you have seen it.

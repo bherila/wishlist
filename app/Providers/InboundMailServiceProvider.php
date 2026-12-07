@@ -47,7 +47,7 @@ class InboundMailServiceProvider extends ServiceProvider
 
             return match (config('inbound-mail.driver')) {
                 'imap' => new ImapSource($imap),
-                'brevo' => new BrevoInboundSource,
+                'brevo' => app(BrevoInboundSource::class),
                 'ses' => new SesInboundSource,
                 default => new NullSource,
             };

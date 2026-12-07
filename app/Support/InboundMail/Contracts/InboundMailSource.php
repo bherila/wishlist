@@ -6,8 +6,8 @@ use App\Support\InboundMail\InboundMessage;
 
 /**
  * Where inbound replies come from. The IMAP driver polls a mailbox; a webhook driver
- * (Brevo inbound parsing, SES receipt rules) would instead be fed by a controller and
- * queue, and implement only the parts that apply (docs/MAIL.md).
+ * (Brevo inbound parsing) is instead fed by its controller, is marked PushInboundSource
+ * so the poll skips it, and implements only the parts that apply (docs/MAIL.md).
  */
 interface InboundMailSource
 {
