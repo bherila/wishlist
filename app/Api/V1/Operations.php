@@ -122,6 +122,8 @@ final class Operations
         $adminWrite = new Requirement(['lists:write'], permissions: [ProviderAdministration::PERMISSION]);
         $inviteEmails = Schema::list(Schema::string(254, min: 3), 20);
         $inviteNote = Schema::string(1000, nullable: true);
+        $role = Schema::enum(self::ROLES, 'guest (the default for an invitation) sees and claims gifts; owner co-owns the list and never sees claims.');
+        $adminMembers = new Requirement(['members:write'], permissions: [ProviderAdministration::PERMISSION]);
         $inviteResult = Schema::object([
             'members' => Schema::list($member, 20),
             'failed' => Schema::list(Schema::object(['email' => Schema::string(254), 'code' => Schema::enum(['already_member', 'invalid', 'rate_limited']), 'message' => Schema::string(500)], ['email', 'code', 'message']), 20, 'Addresses not invited, each with a code and the reason.'),
@@ -158,9 +160,15 @@ final class Operations
             self::op('admin.items.reorder', 'Order items for another user', 'Reorder all items on a list the selected user owns. Administrator only; audited.',
                 Effect::LocalWrite, $adminWrite, 'POST', '/admin/users/{user}/lists/{list}/items/reorder', [AdminSetupHandler::class, 'reorder'],
                 Schema::object(['user' => $ownerId, 'list' => $listId, 'item_ids' => Schema::list($itemId, 2000)], ['user', 'list', 'item_ids']), $none, idempotent: true),
-            self::op('admin.members.invite', 'Invite people for another user', 'Invite people by email to a list the selected user owns, as that owner: each gets an invitation email from them. Confirm the owner, list and addresses first. Administrator only; audited.',
-                Effect::ExternalWrite, new Requirement(['members:write'], permissions: [ProviderAdministration::PERMISSION]), 'POST', '/admin/users/{user}/lists/{list}/members', [AdminSetupHandler::class, 'invite'],
-                Schema::object(['user' => $ownerId, 'list' => $listId, 'emails' => $inviteEmails, 'note' => $inviteNote], ['user', 'list', 'emails']), self::data($inviteResult), [201]),
+            self::op('admin.members.list', 'List members for another user', 'Who is on a list the selected user owns, with each member\'s id, role and invitation status. Administrator only.',
+                Effect::Read, new Requirement(['members:read'], permissions: [ProviderAdministration::PERMISSION]), 'GET', '/admin/users/{user}/lists/{list}/members', [AdminSetupHandler::class, 'members'],
+                Schema::object(['user' => $ownerId, 'list' => $listId], ['user', 'list']), self::data(Schema::list($member, 1000))),
+            self::op('admin.members.invite', 'Invite people for another user', 'Invite people by email to a list the selected user owns, as that owner: each gets an invitation email from them, as a guest or (role owner) a co-owner. Confirm the owner, list, addresses and role first. Administrator only; audited.',
+                Effect::ExternalWrite, $adminMembers, 'POST', '/admin/users/{user}/lists/{list}/members', [AdminSetupHandler::class, 'invite'],
+                Schema::object(['user' => $ownerId, 'list' => $listId, 'emails' => $inviteEmails, 'note' => $inviteNote, 'role' => $role], ['user', 'list', 'emails']), self::data($inviteResult), [201]),
+            self::op('admin.members.update', 'Change a member\'s role for another user', 'Make a member of a list the selected user owns a co-owner or a guest. Refused while a member being made an owner holds claims, and for the list\'s last owner. Find member ids with admin.members.list. Administrator only; audited.',
+                Effect::LocalWrite, $adminMembers, 'PUT', '/admin/users/{user}/lists/{list}/members/{member}', [AdminSetupHandler::class, 'updateMember'],
+                Schema::object(['user' => $ownerId, 'list' => $listId, 'member' => $memberId, 'role' => $role], ['user', 'list', 'member', 'role']), self::data($member), idempotent: true),
 
             self::op('lists.list', 'List lists', 'Your own lists (mine) and the lists shared with you (shared). Your own lists never show claim data.',
                 Effect::Read, new Requirement(['lists:read']), 'GET', '/lists', [ListHandler::class, 'index'], $empty,
@@ -219,11 +227,14 @@ final class Operations
                 Schema::object(['list' => $listId], ['list']), self::data(Schema::list($member, 1000))),
             self::op('members.invite', 'Invite people', 'Invite people to a list you own by email. Each gets an invitation email.',
                 Effect::ExternalWrite, new Requirement(['members:write']), 'POST', '/lists/{list}/members', [MemberHandler::class, 'store'],
-                Schema::object(['list' => $listId, 'emails' => $inviteEmails, 'note' => $inviteNote], ['list', 'emails']),
+                Schema::object(['list' => $listId, 'emails' => $inviteEmails, 'note' => $inviteNote, 'role' => $role], ['list', 'emails']),
                 self::data($inviteResult), [201]),
             self::op('members.resend', 'Resend invitation', 'Send a member who has not joined their invitation again.',
                 Effect::ExternalWrite, new Requirement(['members:write']), 'POST', '/lists/{list}/members/{member}/resend', [MemberHandler::class, 'resend'],
                 Schema::object(['list' => $listId, 'member' => $memberId], ['list', 'member']), self::data($member)),
+            self::op('members.update', 'Change member role', 'Make a member of a list you own a co-owner or a guest. Refused while a member being made an owner holds claims, and for the list\'s last owner.',
+                Effect::LocalWrite, new Requirement(['members:write']), 'PUT', '/lists/{list}/members/{member}', [MemberHandler::class, 'update'],
+                Schema::object(['list' => $listId, 'member' => $memberId, 'role' => $role], ['list', 'member', 'role']), self::data($member), idempotent: true),
             self::op('members.remove', 'Remove member', 'Take someone off a list you own.',
                 Effect::Destructive, new Requirement(['members:write']), 'DELETE', '/lists/{list}/members/{member}', [MemberHandler::class, 'destroy'],
                 Schema::object(['list' => $listId, 'member' => $memberId], ['list', 'member']), $none),
@@ -261,6 +272,8 @@ final class Operations
     public const array OCCASIONS = ['birthday', 'christmas', 'wedding', 'baby_shower', 'mothers_day', 'fathers_day', 'anniversary', 'other'];
 
     public const array AUDIENCES = ['guests', 'everyone'];
+
+    public const array ROLES = ['guest', 'owner'];
 
     public const array NOTIFICATION_TYPES = ['messages', 'invitations', 'new_items', 'reminders'];
 

@@ -15,4 +15,5 @@ enum ListEventType: string
     case InvitationResent = 'invitation_resent';
     case MemberRemoved = 'member_removed';
     case MemberJoined = 'member_joined';
+    case MemberRoleChanged = 'member_role_changed';
 }

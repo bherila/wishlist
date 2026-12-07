@@ -2,6 +2,7 @@
 
 namespace App\Domain\Lists\Actions;
 
+use App\Domain\Lists\MemberRole;
 use App\Models\User;
 use App\Models\WishList;
 use Illuminate\Http\Exceptions\ThrottleRequestsException;
@@ -22,17 +23,17 @@ final class InviteMembers
     public function __construct(private readonly InviteMember $invite) {}
 
     /**
-     * @param  list<string>  $emails
+     * @param  list<string>  $emails  each invited with $role: a guest, or a co-owner
      * @return array{members: list<array<string, mixed>>, failed: list<array{email: string, code: string, message: string}>}
      */
-    public function handle(User $inviter, WishList $list, array $emails, ?string $note): array
+    public function handle(User $inviter, WishList $list, array $emails, ?string $note, MemberRole $role = MemberRole::Guest): array
     {
         $members = [];
         $failed = [];
         $emails = array_values(array_unique($emails));
         foreach ($emails as $index => $email) {
             try {
-                $members[] = $this->invite->handle($inviter, $list, ['email' => $email, 'note' => $note]);
+                $members[] = $this->invite->handle($inviter, $list, ['email' => $email, 'note' => $note, 'role' => $role->value]);
             } catch (ValidationException $exception) {
                 $message = (string) collect($exception->errors())->flatten()->first();
                 $failed[] = ['email' => $email, 'code' => str_contains($message, 'already on this list') ? 'already_member' : 'invalid', 'message' => $message];

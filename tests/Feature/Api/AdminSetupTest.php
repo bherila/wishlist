@@ -151,6 +151,42 @@ final class AdminSetupTest extends TestCase
         $this->assertSame(1, ListEvent::query()->where('type', ListEventType::AdminSetup)->count());
     }
 
+    public function test_admin_lists_members_invites_a_co_owner_and_changes_a_role_over_mcp_all_audited(): void
+    {
+        Event::fake([InvitationRequested::class]);
+        $f = $this->fixture;
+        $call = fn (string $tool, array $arguments) => $this->rpc('tools/call', ['name' => $tool, 'arguments' => ['user' => $f->owner->id, 'list' => $f->list->id] + $arguments]);
+
+        // A read: reached through call_operation, as every read is in the core listing.
+        $listed = $this->rpc('tools/call', ['name' => CodeMode::CALL, 'arguments' => ['name' => 'admin.members.list', 'arguments' => ['user' => $f->owner->id, 'list' => $f->list->id]]]);
+        $this->assertFalse((bool) $listed->json('result.isError'), json_encode($listed->json(), JSON_THROW_ON_ERROR));
+        $this->assertContains('pending@example.test', array_column((array) $listed->json('result.structuredContent.result'), 'email'));
+
+        $call('admin_members_invite', ['emails' => ['co@example.test'], 'role' => 'owner'])->assertJsonPath('result.structuredContent.data.members.0.role', 'owner');
+        $call('admin_members_update', ['member' => $f->pendingMember->id, 'role' => 'owner'])->assertJsonPath('result.structuredContent.data.role', 'owner');
+        $refused = $call('admin_members_update', ['member' => $f->guestMember->id, 'role' => 'owner']);
+        $this->assertTrue((bool) $refused->json('result.isError'));
+        $this->assertSame('guest', $f->guestMember->refresh()->role->value);
+
+        $audits = ListEvent::query()->where('type', ListEventType::AdminSetup)->orderBy('id')->get();
+        $this->assertSame(['members.invite', 'members.update'], $audits->pluck('data.operation')->all());
+        $this->assertSame([$this->admin->id, $this->admin->id], $audits->pluck('actor_id')->all());
+        $change = ListEvent::query()->where('type', ListEventType::MemberRoleChanged)->sole();
+        $this->assertSame($f->owner->id, $change->actor_id, 'The role change itself is the owner\'s, like every admin write.');
+    }
+
+    public function test_admin_changes_roles_only_for_an_owner_of_the_named_list(): void
+    {
+        $f = $this->fixture;
+        $path = fn (User $as): string => '/api/v1/admin/users/'.$as->id.'/lists/'.$f->list->id.'/members/'.$f->pendingMember->id;
+        $this->withToken('test-token')->putJson($path($f->guest), ['role' => 'owner'])->assertForbidden();
+        $this->putJson($path($f->outsider), ['role' => 'owner'])->assertNotFound();
+        $this->authority = false;
+        $this->putJson($path($f->owner), ['role' => 'owner'])->assertForbidden();
+        $this->assertSame('guest', $f->pendingMember->refresh()->role->value);
+        $this->assertSame(0, ListEvent::query()->where('type', ListEventType::AdminSetup)->count());
+    }
+
     public function test_admin_invites_only_for_an_owner_of_the_named_list(): void
     {
         Event::fake([InvitationRequested::class]);
