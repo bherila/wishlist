@@ -4,13 +4,13 @@ namespace App\Domain\Lists\Mail;
 
 use App\Mail\Data\HeldReplyData;
 use App\Mail\HeldReplyMail;
+use App\Mail\Outbound;
 use App\Models\InboundEmail;
 use App\Models\ReplyToken;
 use App\Models\User;
 use App\Support\InboundMail\Contracts\HeldReplyNotifier;
 use App\Support\InboundMail\ReplySubject;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\URL;
 
@@ -46,7 +46,7 @@ final class EmailHeldReplyNotifier implements HeldReplyNotifier
 
         $expiresAt = now()->addDays(self::LINK_TTL_DAYS);
 
-        Mail::queue(new HeldReplyMail(new HeldReplyData(
+        Outbound::send(new HeldReplyMail(new HeldReplyData(
             recipientEmail: $boundAddress,
             recipientName: (string) $recipient->name,
             itemName: $item->name,
