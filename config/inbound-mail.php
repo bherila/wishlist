@@ -10,6 +10,15 @@ return [
     // Reply-To token, and nothing inbound resolves.
     'reply_domain' => env('MAIL_REPLY_DOMAIN'),
 
+    // Earlier reply domains, comma-separated. Replies to addresses issued there still
+    // resolve (tokens are stored without their domain); nothing new is issued on them.
+    // Keep one listed while mail to it can still arrive, then remove it (docs/MAIL.md,
+    // "Moving the reply domain").
+    'legacy_reply_domains' => array_values(array_filter(array_map(
+        'trim',
+        explode(',', (string) env('MAIL_REPLY_LEGACY_DOMAINS', '')),
+    ), fn (string $domain): bool => $domain !== '')),
+
     // imap, or null (nothing is fetched). brevo and ses are documented stubs.
     'driver' => env('MAIL_INBOUND_DRIVER', 'imap'),
 

@@ -347,6 +347,22 @@ final class InboundPipelineTest extends TestCase
         $this->assertCount(1, $this->posted);
     }
 
+    public function test_a_reply_to_an_address_issued_on_the_previous_reply_domain_still_posts_through_imap(): void
+    {
+        config(['inbound-mail.reply_domain' => 'example.test']);
+        $issued = $this->issue(Audience::Guests);
+        $this->assertStringEndsWith('@example.test', $issued->address);
+        $raw = str_replace('r-{{TOKEN}}@reply.example.test', $issued->address, (string) file_get_contents(dirname(__DIR__, 2).'/Fixtures/InboundMail/gmail-reply.eml'));
+
+        // The reply domain moves to a subdomain served by a webhook; the old mailbox drains.
+        config(['inbound-mail.reply_domain' => 'reply.example.test', 'inbound-mail.legacy_reply_domains' => []]);
+        $this->assertSame(InboundStatus::DroppedNoToken, $this->pipeline()->process(new InboundMessage('imap', 'INBOX:1', $raw)));
+
+        config(['inbound-mail.legacy_reply_domains' => ['example.test']]);
+        $this->assertSame(InboundStatus::Posted, $this->pipeline()->process(new InboundMessage('imap', 'INBOX:2', str_replace('CAGmail0001', 'CAGmail0002', $raw))));
+        $this->assertSame(Audience::Guests, $this->postedReply(0)->audience);
+    }
+
     public function test_prune_drops_raw_messages_and_expires_held_ones(): void
     {
         $issued = $this->issue(Audience::Guests);
