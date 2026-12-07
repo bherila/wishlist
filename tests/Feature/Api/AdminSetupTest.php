@@ -164,8 +164,8 @@ final class AdminSetupTest extends TestCase
 
         $call('admin_members_invite', ['emails' => ['co@example.test'], 'role' => 'owner'])->assertJsonPath('result.structuredContent.data.members.0.role', 'owner');
         $call('admin_members_update', ['member' => $f->pendingMember->id, 'role' => 'owner'])->assertJsonPath('result.structuredContent.data.role', 'owner');
-        $refused = $call('admin_members_update', ['member' => $f->guestMember->id, 'role' => 'owner']);
-        $this->assertTrue((bool) $refused->json('result.isError'));
+        $refused = $call('admin_members_update', ['member' => $f->guestMember->id, 'role' => 'admin']);
+        $refused->assertJsonPath('error.code', -32602);
         $this->assertSame('guest', $f->guestMember->refresh()->role->value);
 
         $audits = ListEvent::query()->where('type', ListEventType::AdminSetup)->orderBy('id')->get();

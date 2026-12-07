@@ -7,22 +7,22 @@ use App\Domain\Lists\ListViewer;
 use App\Domain\Lists\MemberRole;
 use App\Domain\Lists\OwnerContinuity;
 use App\Domain\Lists\Projections\Projections;
-use App\Models\Claim;
 use App\Models\ListEvent;
 use App\Models\ListMember;
 use App\Models\User;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
-use Illuminate\Validation\ValidationException;
 
 /**
  * members.update: owners only. Makes a member a co-owner or a guest.
  *
  * - **To guest:** the list keeps an owner who can sign in (OwnerContinuity).
- * - **To owner:** refused while they hold claims on the list. An owner never sees claims, so
- *   promoting a claimer would hide their own gifts from them and leave an owner holding claims;
- *   they release them first.
+ * - **To owner:** always allowed. Whether the member holds claims never changes the answer, its
+ *   wording or the response: any difference would tell the owner a guest has claimed something.
+ *   Their claims stay, so guests still see those gifts as taken and nobody buys one twice; like
+ *   every owner, they no longer see claims (their own included) until they are a guest again.
+ *   Inviting someone as an owner, including a removed member with claims, behaves the same.
  *
  * Setting the role a member already has changes nothing and records nothing.
  */
@@ -50,15 +50,6 @@ final class ChangeMemberRole
             }
             if ($role === MemberRole::Guest) {
                 OwnerContinuity::assertNotLastOwner($member);
-            } elseif ($member->user_id !== null) {
-                $claims = Claim::query()->where('user_id', $member->user_id)
-                    ->whereHas('item', fn ($items) => $items->where('list_id', $member->list_id))->count();
-                if ($claims > 0) {
-                    throw ValidationException::withMessages(['role' => sprintf(
-                        'They have %d %s on this list. Owners never see claims, so release them before making them an owner.',
-                        $claims, $claims === 1 ? 'claim' : 'claims',
-                    )]);
-                }
             }
 
             $from = $member->role;

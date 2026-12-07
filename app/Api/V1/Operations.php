@@ -166,7 +166,7 @@ final class Operations
             self::op('admin.members.invite', 'Invite people for another user', 'Invite people by email to a list the selected user owns, as that owner: each gets an invitation email from them, as a guest or (role owner) a co-owner. Confirm the owner, list, addresses and role first. Administrator only; audited.',
                 Effect::ExternalWrite, $adminMembers, 'POST', '/admin/users/{user}/lists/{list}/members', [AdminSetupHandler::class, 'invite'],
                 Schema::object(['user' => $ownerId, 'list' => $listId, 'emails' => $inviteEmails, 'note' => $inviteNote, 'role' => $role], ['user', 'list', 'emails']), self::data($inviteResult), [201]),
-            self::op('admin.members.update', 'Change a member\'s role for another user', 'Make a member of a list the selected user owns a co-owner or a guest. Refused while a member being made an owner holds claims, and for the list\'s last owner. Find member ids with admin.members.list. Administrator only; audited.',
+            self::op('admin.members.update', 'Change a member\'s role for another user', 'Make a member of a list the selected user owns a co-owner or a guest. An owner never sees claims, a co-owner included; the list\'s last owner cannot be made a guest. Find member ids with admin.members.list. Administrator only; audited.',
                 Effect::LocalWrite, $adminMembers, 'PUT', '/admin/users/{user}/lists/{list}/members/{member}', [AdminSetupHandler::class, 'updateMember'],
                 Schema::object(['user' => $ownerId, 'list' => $listId, 'member' => $memberId, 'role' => $role], ['user', 'list', 'member', 'role']), self::data($member), idempotent: true),
 
@@ -232,7 +232,7 @@ final class Operations
             self::op('members.resend', 'Resend invitation', 'Send a member who has not joined their invitation again.',
                 Effect::ExternalWrite, new Requirement(['members:write']), 'POST', '/lists/{list}/members/{member}/resend', [MemberHandler::class, 'resend'],
                 Schema::object(['list' => $listId, 'member' => $memberId], ['list', 'member']), self::data($member)),
-            self::op('members.update', 'Change member role', 'Make a member of a list you own a co-owner or a guest. Refused while a member being made an owner holds claims, and for the list\'s last owner.',
+            self::op('members.update', 'Change member role', 'Make a member of a list you own a co-owner or a guest. An owner never sees claims, a co-owner included; the list\'s last owner cannot be made a guest.',
                 Effect::LocalWrite, new Requirement(['members:write']), 'PUT', '/lists/{list}/members/{member}', [MemberHandler::class, 'update'],
                 Schema::object(['list' => $listId, 'member' => $memberId, 'role' => $role], ['list', 'member', 'role']), self::data($member), idempotent: true),
             self::op('members.remove', 'Remove member', 'Take someone off a list you own.',

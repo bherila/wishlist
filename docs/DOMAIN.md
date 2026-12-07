@@ -145,7 +145,7 @@ Each Action is a plain class with a `handle()` method. It validates its input, a
 | follow / mute | `SetItemMuted` | member |
 | `members.list` | `ListMembers` | member |
 | `members.invite` / `resend` / `remove` | `InviteMembers` (each address through `InviteMember`) / `ResendInvitation` / `RemoveMember` | owner |
-| `members.update` | `ChangeMemberRole` (guest ↔ owner; refused for a claimer becoming owner and for the last owner, `OwnerContinuity`) | owner |
+| `members.update` | `ChangeMemberRole` (guest ↔ owner; the last owner stays, `OwnerContinuity`; never depends on claims, which a promoted member keeps but stops seeing) | owner |
 | `admin.members.list` / `invite` / `update`, `lists:members` | `ListMembers` / `InviteMembers` / `ChangeMemberRole` as the named owner, change and audit in one transaction (`AdminSetup`) | provider administrator or server operator, for an owner |
 | `invites.suggest` | `SuggestInvitees` (≤8 people sharing a list with the inviter) | owner |
 | sign-in | `ApplyPendingInvitations` (from `OAuthLoginController::afterSignIn`) | internal |

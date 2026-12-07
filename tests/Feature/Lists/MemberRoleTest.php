@@ -3,10 +3,14 @@
 namespace Tests\Feature\Lists;
 
 use App\Domain\Lists\Actions\ChangeMemberRole;
+use App\Domain\Lists\Actions\InviteMembers;
 use App\Domain\Lists\Actions\ReleaseClaim;
+use App\Domain\Lists\Actions\RemoveMember;
 use App\Domain\Lists\Events\InvitationRequested;
 use App\Domain\Lists\ListEventType;
 use App\Domain\Lists\ListViewer;
+use App\Domain\Lists\MemberRole;
+use App\Domain\Lists\Projections\Projections;
 use App\Domain\Lists\ViewerRole;
 use App\Models\Claim;
 use App\Models\ListEvent;
@@ -53,19 +57,42 @@ final class MemberRoleTest extends TestCase
         $this->assertSame(1, ListEvent::query()->where('type', ListEventType::MemberRoleChanged)->count());
     }
 
-    public function test_a_guest_holding_claims_is_not_made_an_owner_until_they_release_them(): void
+    /**
+     * Owner-blind: whether a guest holds claims must not change what the owner sees when making
+     * them an owner, neither by a refusal nor in the response. Their claims stay, so other guests
+     * still see the gift as taken; they stop seeing claims until they are a guest again.
+     */
+    public function test_making_a_claimer_an_owner_looks_the_same_to_the_owner_and_keeps_their_claims(): void
     {
-        try {
-            app(ChangeMemberRole::class)->handle($this->f->owner, $this->f->guestMember, ['role' => 'owner']);
-            $this->fail('A claimer was made an owner.');
-        } catch (ValidationException $exception) {
-            $this->assertStringContainsString('They have 2 claims on this list', (string) collect($exception->errors())->flatten()->first());
-        }
-        $this->assertSame('guest', $this->f->guestMember->refresh()->role->value);
+        $claimer = app(ChangeMemberRole::class)->handle($this->f->owner, $this->f->guestMember, ['role' => 'owner']);
+        $noClaims = app(ChangeMemberRole::class)->handle($this->f->owner, $this->f->pendingMember, ['role' => 'owner']);
+        $this->assertSame(array_keys($noClaims), array_keys($claimer));
+        $this->assertSame('owner', $claimer['role']);
+        $this->assertSame(
+            ListEvent::query()->where('member_id', $this->f->pendingMember->id)->where('type', ListEventType::MemberRoleChanged)->sole()->data,
+            ListEvent::query()->where('member_id', $this->f->guestMember->id)->where('type', ListEventType::MemberRoleChanged)->sole()->data,
+        );
 
+        $this->assertSame(2, Claim::query()->where('user_id', $this->f->guest->id)->count());
+        $this->assertSame(0, Projections::for(ListViewer::for($this->f->otherGuest, $this->f->list))->item($this->f->claimedItem->refresh())['available'], 'Another guest still sees the gift as taken.');
+        $this->assertArrayNotHasKey('claims', Projections::for(ListViewer::for($this->f->guest, $this->f->list))->item($this->f->claimedItem->refresh()), 'As an owner they no longer see claims.');
+        $this->assertThrows(fn () => app(ReleaseClaim::class)->handle($this->f->guest, $this->f->claimedItem), AuthorizationException::class);
+
+        app(ChangeMemberRole::class)->handle($this->f->owner, $this->f->guestMember->refresh(), ['role' => 'guest']);
         app(ReleaseClaim::class)->handle($this->f->guest, $this->f->claimedItem);
-        app(ReleaseClaim::class)->handle($this->f->guest, $this->f->overClaimedItem);
-        $this->assertSame('owner', app(ChangeMemberRole::class)->handle($this->f->owner, $this->f->guestMember->refresh(), ['role' => 'owner'])['role']);
+        $this->assertSame(1, Claim::query()->where('user_id', $this->f->guest->id)->count());
+    }
+
+    public function test_re_inviting_a_removed_claimer_as_an_owner_follows_the_same_rule(): void
+    {
+        Event::fake([InvitationRequested::class]);
+        app(RemoveMember::class)->handle($this->f->owner, $this->f->guestMember);
+
+        $result = app(InviteMembers::class)->handle($this->f->owner, $this->f->list, ['gwen@example.test'], null, MemberRole::Owner);
+
+        $this->assertSame([], $result['failed']);
+        $this->assertSame('owner', $result['members'][0]['role']);
+        $this->assertSame(2, Claim::query()->where('user_id', $this->f->guest->id)->count());
     }
 
     public function test_an_owner_becomes_a_guest_only_while_another_owner_remains(): void
@@ -95,10 +122,10 @@ final class MemberRoleTest extends TestCase
         $base = '/api/v1/lists/'.$this->f->list->id.'/members';
 
         $this->withToken('test-token')->putJson($base.'/'.$this->f->pendingMember->id, ['role' => 'owner'])->assertOk()->assertJsonPath('data.role', 'owner');
-        $this->putJson($base.'/'.$this->f->guestMember->id, ['role' => 'owner'])->assertStatus(422);
+        $this->putJson($base.'/'.$this->f->guestMember->id, ['role' => 'owner'])->assertOk()->assertJsonPath('data.role', 'owner');
         $this->postJson($base, ['emails' => ['co@example.test'], 'role' => 'owner'])->assertCreated()->assertJsonPath('data.members.0.role', 'owner');
 
-        Passport::actingAs($this->f->guest, ['members:read', 'members:write']);
+        Passport::actingAs($this->f->otherGuest, ['members:read', 'members:write']);
         $this->putJson($base.'/'.$this->f->pendingMember->id, ['role' => 'guest'])->assertForbidden();
     }
 
@@ -115,8 +142,8 @@ final class MemberRoleTest extends TestCase
 
         $this->members(['list' => $list, 'action' => 'role', 'emails' => ['pending@example.test'], '--role' => 'owner', '--admin' => 'admin@example.test'])
             ->expectsOutputToContain('is now owner')->assertSuccessful();
-        $this->members(['list' => $list, 'action' => 'role', 'emails' => ['gwen@example.test'], '--role' => 'owner'])
-            ->expectsOutputToContain('release them before making them an owner')->assertFailed();
+        $this->members(['list' => $list, 'action' => 'role', 'emails' => ['gwen@example.test'], '--role' => 'admin'])
+            ->expectsOutputToContain('The selected role is invalid.')->assertFailed();
         $this->members(['list' => $list, 'action' => 'role', 'emails' => ['nobody@example.test'], '--role' => 'owner'])->assertFailed();
         $this->members(['list' => 'missing'])->assertFailed();
 
