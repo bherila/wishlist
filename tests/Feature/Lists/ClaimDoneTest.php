@@ -29,7 +29,7 @@ final class ClaimDoneTest extends TestCase
 
     public function test_a_guest_marks_their_claim_done_and_other_guests_see_it(): void
     {
-        $updatedAt = $this->f->claimedItem->updated_at?->toJSON();
+        $updatedAt = $this->f->claimedItem->updated_at->toJSON();
 
         $mine = app(MarkClaimDone::class)->handle($this->f->guest, $this->f->claimedItem, true);
 
@@ -38,7 +38,7 @@ final class ClaimDoneTest extends TestCase
         $theirs = Projections::for(ListViewer::for($this->f->otherGuest, $this->f->list))->item($this->f->claimedItem->refresh());
         $this->assertTrue($theirs['claims'][0]['done']);
         $this->assertFalse($theirs['my_claim_done']);
-        $this->assertSame($updatedAt, $this->f->claimedItem->refresh()->updated_at?->toJSON(), 'A claim write never touches the item.');
+        $this->assertSame($updatedAt, $this->f->claimedItem->refresh()->updated_at->toJSON(), 'A claim write never touches the item.');
 
         // Again: nothing changes, nothing more is recorded. Then undo.
         app(MarkClaimDone::class)->handle($this->f->guest, $this->f->claimedItem, true);

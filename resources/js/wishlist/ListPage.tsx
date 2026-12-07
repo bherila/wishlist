@@ -35,7 +35,7 @@ export function ListPage({ listId, me }: ListPageProps) {
   }, [isOwner, listId, inviteOpen]);
 
   const claimClient = useMemo(
-    () => ({ claim: api.claim, release: api.release, setClaimDone: api.setClaimDone, addGift: api.addGift, removeGift: api.removeGift }),
+    () => ({ claim: api.claim, release: api.release, setClaimDone: api.setClaimDone, addGift: api.addGift, removeGift: api.removeGift, linkGift: api.linkGift, dismissMatch: api.dismissMatch }),
     [],
   );
   const inviteClient = useMemo<InviteClient>(

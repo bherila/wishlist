@@ -1,7 +1,7 @@
 import { Plus, Trash2 } from 'lucide-react';
-import { type FormEvent, useEffect, useState } from 'react';
+import { type FormEvent, useState } from 'react';
 
-import type { Gift, GiftInput, Ulid } from '@/api/types';
+import type { Gift, GiftInput, GuestItem, Ulid } from '@/api/types';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
@@ -10,26 +10,26 @@ import { errorText } from './Sheet';
 export interface GiftApi {
   addGift: (list: Ulid, input: GiftInput) => Promise<Gift>;
   removeGift: (gift: Ulid) => Promise<unknown>;
+  linkGift: (gift: Ulid, item: Ulid) => Promise<GuestItem>;
+  dismissMatch: (match: Ulid) => Promise<unknown>;
 }
 
 interface OtherGiftsProps {
   listId: Ulid;
   owner: string;
-  initial: Gift[];
+  gifts: Gift[];
   client: GiftApi;
+  onChange: (gifts: Gift[]) => void;
 }
 
 /**
  * "Other gifts": what guests got the owner that is not on the list, so nobody buys it twice.
  * Guests only; the owner's view never has these.
  */
-export function OtherGifts({ listId, owner, initial, client }: OtherGiftsProps) {
-  const [gifts, setGifts] = useState<Gift[]>(initial);
+export function OtherGifts({ listId, owner, gifts, client, onChange }: OtherGiftsProps) {
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => setGifts(initial), [initial]);
-
   const add = async (e: FormEvent) => {
     e.preventDefault();
     const trimmed = name.trim();
@@ -38,7 +38,7 @@ export function OtherGifts({ listId, owner, initial, client }: OtherGiftsProps) 
     setError(null);
     try {
       const gift = await client.addGift(listId, { name: trimmed });
-      setGifts((prev) => [...prev, gift]);
+      onChange([...gifts, gift]);
       setName('');
     } catch (err) {
       setError(errorText(err));
@@ -50,11 +50,11 @@ export function OtherGifts({ listId, owner, initial, client }: OtherGiftsProps) 
   const remove = async (gift: Gift) => {
     setError(null);
     const before = gifts;
-    setGifts((prev) => prev.filter((g) => g.id !== gift.id));
+    onChange(gifts.filter((g) => g.id !== gift.id));
     try {
       await client.removeGift(gift.id);
     } catch (err) {
-      setGifts(before);
+      onChange(before);
       setError(errorText(err));
     }
   };

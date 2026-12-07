@@ -1,0 +1,46 @@
+<?php
+
+namespace App\Domain\Lists\Actions;
+
+use App\Domain\Lists\GiftAccess;
+use App\Domain\Lists\ListEventType;
+use App\Models\Claim;
+use App\Models\Gift;
+use App\Models\Item;
+use App\Models\ListEvent;
+use App\Models\User;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Validator;
+
+/**
+ * gifts.link: the giver says an item on the list is the other gift they already got. The gift
+ * becomes their claim on the item, marked done, so the other guests see it is taken; the gift
+ * and its matches are removed. A claim they already hold on the item keeps its quantity. Like
+ * claiming, it is refused when nobody else's claims leave room, and it never touches the item.
+ * Returns the guest item projection.
+ */
+final class LinkGift
+{
+    public function __construct(private readonly ClaimItem $claim, private readonly MarkClaimDone $done) {}
+
+    /**
+     * @param  array<string, mixed>  $input  item
+     * @return array<string, mixed>
+     */
+    public function handle(User $actor, Gift $gift, array $input): array
+    {
+        GiftAccess::mustGive($actor, $gift);
+        $data = Validator::make($input, ['item' => ['required', 'string', 'max:26']])->validate();
+        $item = Item::query()->where('list_id', $gift->list_id)->findOrFail((string) $data['item']);
+
+        return DB::transaction(function () use ($actor, $gift, $item): array {
+            $held = (int) Claim::query()->where('item_id', $item->id)->where('user_id', $actor->id)->value('quantity');
+            $this->claim->handle($actor, $item, max(1, $held));
+            $projection = $this->done->handle($actor, $item, true);
+            $gift->delete();
+            ListEvent::record(ListEventType::GiftLinked, $item->list_id, $actor, $item->id, data: ['gift_id' => $gift->id, 'name' => $gift->name]);
+
+            return $projection;
+        });
+    }
+}

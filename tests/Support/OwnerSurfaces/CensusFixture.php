@@ -5,10 +5,13 @@ namespace Tests\Support\OwnerSurfaces;
 use App\Domain\Lists\Actions\ClaimItem;
 use App\Domain\Lists\Actions\PostMessage;
 use App\Domain\Lists\Actions\UpdateItem;
+use App\Domain\Lists\GiftMatches;
 use App\Domain\Lists\ListViewer;
+use App\Domain\Lists\MatchSource;
 use App\Domain\Lists\MemberRole;
 use App\Domain\Lists\MessageAudience;
 use App\Models\Gift;
+use App\Models\GiftMatch;
 use App\Models\Item;
 use App\Models\ItemMessage;
 use App\Models\ListMember;
@@ -42,6 +45,7 @@ final class CensusFixture
         '/'.self::GUESTS_SENTINEL.'/i',
         '/'.self::GIFT_SENTINEL.'/i',
         '/"gifts"/',          // the other-gifts key
+        '/gift_match/i',      // gift_matches, gift_match_proposed
         '/claim/i',            // claims, claimed_quantity, "after you claimed it"
         '/availab/i',          // available_quantity, "3 of 6 still available"
         '/still needed/i',
@@ -81,6 +85,9 @@ final class CensusFixture
     /** Gwen's other gift, not on the list. */
     public Gift $gift;
 
+    /** A pending match: the plain vase may be Gwen's other gift. */
+    public GiftMatch $match;
+
     public static function seed(): self
     {
         $f = new self;
@@ -117,6 +124,7 @@ final class CensusFixture
         app(UpdateItem::class)->handle($f->owner, $f->overClaimedItem, ['quantity' => 1]);
 
         $f->gift = Gift::query()->create(['list_id' => $f->list->id, 'user_id' => $f->guest->id, 'name' => self::GIFT_SENTINEL.' scarf', 'notes' => 'Blue']);
+        $f->match = GiftMatches::propose($f->gift, $f->plainItem, MatchSource::Check, self::GIFT_SENTINEL.' looks like the vase', null);
 
         $f->guestsMessage = ItemMessage::query()->where('audience', MessageAudience::Guests->value)->whereNotNull('author_id')->sole();
 
@@ -140,6 +148,7 @@ final class CensusFixture
         $this->guestMember = ListMember::query()->findOrFail($this->guestMember->id);
         $this->guestsMessage = ItemMessage::query()->findOrFail($this->guestsMessage->id);
         $this->gift = Gift::query()->findOrFail($this->gift->id);
+        $this->match = GiftMatch::query()->findOrFail($this->match->id);
 
         return $this;
     }

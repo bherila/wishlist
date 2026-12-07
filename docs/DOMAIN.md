@@ -143,6 +143,7 @@ Each Action is a plain class with a `handle()` method. It validates its input, a
 | `claims.update` | `MarkClaimDone` (the caller's own claim: done or not; other guests see it) | guest |
 | `claims.release` | `ReleaseClaim` | guest |
 | `gifts.create` / `update` / `delete` | `AddGift` / `UpdateGift` / `RemoveGift`: something a guest got the owner that is not on the list. Every guest sees it in `lists.get` (`gifts`); only the giver changes it (`GiftAccess`) | guest |
+| `gifts.matches.create` / `gifts.matches.dismiss` / `gifts.link` | `ProposeGiftMatch` (any guest or their agent: this item may be that gift) / `DismissGiftMatch` (the giver; the check never proposes it again) / `LinkGift` (the giver: the gift becomes their done claim on the item). Pending matches are in `lists.get` (`gift_matches`) | guest |
 | `messages.list` / `messages.post` | `ListMessages` / `PostMessage` (web, API and inbound mail) | member |
 | follow / mute | `SetItemMuted` | member |
 | `members.list` | `ListMembers` | member |

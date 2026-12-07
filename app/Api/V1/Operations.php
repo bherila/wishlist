@@ -231,6 +231,15 @@ final class Operations
             self::op('gifts.delete', 'Remove another gift', 'Remove a gift you recorded.',
                 Effect::Destructive, new Requirement(['claims:write']), 'DELETE', '/gifts/{gift}', [GiftHandler::class, 'destroy'],
                 Schema::object(['gift' => $giftId], ['gift']), self::data(Schema::object(['id' => $giftId, 'removed' => Schema::boolean()], ['id', 'removed'])), idempotent: true),
+            self::op('gifts.matches.create', 'Suggest a gift match', 'Say an item on the list may be another gift a guest already got (a gift id from the list\'s gifts). The giver then links or dismisses it. Guests only.',
+                Effect::LocalWrite, new Requirement(['claims:write']), 'POST', '/gifts/{gift}/matches', [GiftHandler::class, 'propose'],
+                Schema::object(['gift' => $giftId, 'item' => $itemId, 'reason' => Schema::string(500, 'Why they look like the same thing.', nullable: true)], ['gift', 'item']), self::data(self::matchSchema()), [201]),
+            self::op('gifts.matches.dismiss', 'Dismiss a gift match', 'The gift you recorded is not that item. It is not suggested again.',
+                Effect::LocalWrite, new Requirement(['claims:write']), 'POST', '/gift-matches/{match}/dismiss', [GiftHandler::class, 'dismiss'],
+                Schema::object(['match' => Schema::id('The match id, from a list\'s gift_matches.')], ['match']), self::data(self::matchSchema()), idempotent: true),
+            self::op('gifts.link', 'Link a gift to an item', 'The item on the list is the other gift you recorded: it becomes your claim on the item, marked done, and the gift entry goes away. Only the giver can link.',
+                Effect::LocalWrite, new Requirement(['claims:write']), 'POST', '/gifts/{gift}/link', [GiftHandler::class, 'link'],
+                Schema::object(['gift' => $giftId, 'item' => $itemId], ['gift', 'item']), self::data($item)),
 
             self::op('messages.list', 'List messages', 'An item\'s conversation, as your role lets you see it. Each message names its audience.',
                 Effect::Read, new Requirement(['lists:read']), 'GET', '/items/{item}/messages', [MessageHandler::class, 'index'],
@@ -409,7 +418,22 @@ final class Operations
             'total_quantity' => Schema::integer('Guests only: units wanted across all items.'),
             'my_claim_count' => Schema::integer('Guests only: units you claimed.'),
             'gifts' => Schema::list(self::giftSchema(), 1000, 'Guests only: other gifts guests got the owner that are not on the list.'),
+            'gift_matches' => Schema::list(self::matchSchema(), 1000, 'Guests only: items that may be one of those gifts, waiting for the giver to link or dismiss.'),
         ], [...self::LIST_REQUIRED, 'items']);
+    }
+
+    /** @return array<string, mixed> */
+    private static function matchSchema(): array
+    {
+        return Schema::object([
+            'id' => Schema::id('The match id.'),
+            'gift_id' => Schema::id('The gift id.'),
+            'item_id' => Schema::id('The item id.'),
+            'source' => Schema::enum(['check', 'guest'], 'check: the duplicate check; guest: a guest or their agent.'),
+            'reason' => Schema::string(500, nullable: true),
+            'dismissed' => Schema::boolean(),
+            'created_at' => Schema::dateTime(),
+        ], ['id', 'gift_id', 'item_id', 'source', 'reason', 'dismissed', 'created_at']);
     }
 
     /** @return array<string, mixed> */

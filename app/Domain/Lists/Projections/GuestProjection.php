@@ -6,6 +6,7 @@ use App\Domain\Lists\ListViewer;
 use App\Domain\Lists\MessageAudience;
 use App\Models\Claim;
 use App\Models\Gift;
+use App\Models\GiftMatch;
 use App\Models\Item;
 use App\Models\ItemFollower;
 use App\Models\User;
@@ -30,18 +31,45 @@ final class GuestProjection extends OwnerProjection
 
     public function list(): array
     {
-        return parent::list() + $this->unitCounts() + ['gifts' => $this->gifts()];
+        return parent::list() + $this->unitCounts() + ['gifts' => $this->gifts(), 'gift_matches' => $this->matches()];
     }
 
     /**
      * The other gifts guests recorded for this list's owner (not on the list), oldest first.
      *
-     * @return list<array<string, mixed>>
+     * @return array<int, array<string, mixed>>
      */
     private function gifts(): array
     {
         return Gift::query()->with('user')->where('list_id', $this->viewer->list->id)->orderBy('created_at')->orderBy('id')->get()
             ->map(fn (Gift $gift): array => self::giftFor($this->viewer, $gift))->values()->all();
+    }
+
+    /**
+     * Matches waiting for their giver: an item on the list that may be someone's other gift.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    private function matches(): array
+    {
+        return GiftMatch::query()->pending()
+            ->whereHas('gift', fn ($gifts) => $gifts->where('list_id', $this->viewer->list->id))
+            ->orderBy('created_at')->orderBy('id')->get()
+            ->map(fn (GiftMatch $match): array => self::matchFor($match))->values()->all();
+    }
+
+    /** @return array<string, mixed> */
+    public static function matchFor(GiftMatch $match): array
+    {
+        return [
+            'id' => $match->id,
+            'gift_id' => $match->gift_id,
+            'item_id' => $match->item_id,
+            'source' => $match->source->value,
+            'reason' => $match->reason,
+            'dismissed' => $match->dismissed_at !== null,
+            'created_at' => $match->created_at->toJSON(),
+        ];
     }
 
     /**

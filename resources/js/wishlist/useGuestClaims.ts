@@ -107,5 +107,5 @@ export function useGuestClaims(initial: GuestItem[], me: Pick<Person, 'id' | 'na
 
   const dismiss = useCallback(() => setToast(null), []);
 
-  return { items, toast, error, busy, claim, release, setDone, undo, dismiss, clearError: () => setError(null) };
+  return { items, toast, error, busy, claim, release, setDone, replace, setError, undo, dismiss, clearError: () => setError(null) };
 }

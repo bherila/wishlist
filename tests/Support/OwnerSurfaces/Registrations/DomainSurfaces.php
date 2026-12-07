@@ -10,13 +10,16 @@ use App\Domain\Lists\Actions\ClaimItem;
 use App\Domain\Lists\Actions\CreateItem;
 use App\Domain\Lists\Actions\CreateList;
 use App\Domain\Lists\Actions\DeleteItem;
+use App\Domain\Lists\Actions\DismissGiftMatch;
 use App\Domain\Lists\Actions\InviteMember;
 use App\Domain\Lists\Actions\InviteMembers;
+use App\Domain\Lists\Actions\LinkGift;
 use App\Domain\Lists\Actions\ListLists;
 use App\Domain\Lists\Actions\ListMembers;
 use App\Domain\Lists\Actions\ListMessages;
 use App\Domain\Lists\Actions\MarkClaimDone;
 use App\Domain\Lists\Actions\PostMessage;
+use App\Domain\Lists\Actions\ProposeGiftMatch;
 use App\Domain\Lists\Actions\ReleaseClaim;
 use App\Domain\Lists\Actions\RemoveGift;
 use App\Domain\Lists\Actions\RemoveMember;
@@ -53,6 +56,9 @@ final class DomainSurfaces implements SurfaceRegistrations
             'action:AddGift' => OwnerSurface::refused(fn (F $f) => app(AddGift::class)->handle($f->owner, $f->list, ['name' => 'Rain boots']), 'Other gifts are for guests; an owner gets a 403.'),
             'action:UpdateGift' => OwnerSurface::refused(fn (F $f) => app(UpdateGift::class)->handle($f->owner, $f->gift, ['notes' => 'Navy']), 'Other gifts are for guests; an owner gets a 403.'),
             'action:RemoveGift' => OwnerSurface::refused(fn (F $f) => app(RemoveGift::class)->handle($f->owner, $f->gift), 'Other gifts are for guests; an owner gets a 403.'),
+            'action:ProposeGiftMatch' => OwnerSurface::refused(fn (F $f) => app(ProposeGiftMatch::class)->handle($f->owner, $f->gift, ['item' => $f->partialItem->id]), 'Other gifts are for guests; an owner gets a 403.'),
+            'action:DismissGiftMatch' => OwnerSurface::refused(fn (F $f) => app(DismissGiftMatch::class)->handle($f->owner, $f->match), 'Other gifts are for guests; an owner gets a 403.'),
+            'action:LinkGift' => OwnerSurface::refused(fn (F $f) => app(LinkGift::class)->handle($f->owner, $f->gift, ['item' => $f->plainItem->id]), 'Other gifts are for guests; an owner gets a 403.'),
             'action:ReleaseClaim' => OwnerSurface::refused(fn (F $f) => app(ReleaseClaim::class)->handle($f->owner, $f->claimedItem), 'Claims are for guests; an owner gets a 403.'),
             'action:PostMessage' => OwnerSurface::probe(fn (F $f) => app(PostMessage::class)->handle($f->owner, $f->claimedItem, ['body' => 'Owner reply', 'audience' => 'guests']), ['everyone']),
             'action:ListMessages' => OwnerSurface::probe(fn (F $f) => app(ListMessages::class)->handle($f->owner, $f->claimedItem), [F::CANARY_QUESTION, F::CANARY_ANSWER]),

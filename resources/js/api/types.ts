@@ -147,6 +147,19 @@ export interface GuestList extends ListBase {
   items: GuestItem[];
   /** Other gifts guests got the owner that are not on the list. */
   gifts: Gift[];
+  /** Items that may be one of those gifts, waiting for the giver. */
+  gift_matches: GiftMatch[];
+}
+
+export interface GiftMatch {
+  id: Ulid;
+  gift_id: Ulid;
+  item_id: Ulid;
+  /** `check`: the duplicate check; `guest`: a guest or their agent. */
+  source: 'check' | 'guest';
+  reason: string | null;
+  dismissed: boolean;
+  created_at: IsoDateTime;
 }
 
 /** Something a guest got the owner that is not on the list. Guests only. */

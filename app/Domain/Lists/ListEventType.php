@@ -14,6 +14,9 @@ enum ListEventType: string
     case GiftAdded = 'gift_added';
     case GiftEdited = 'gift_edited';
     case GiftRemoved = 'gift_removed';
+    case GiftMatchProposed = 'gift_match_proposed';
+    case GiftMatchDismissed = 'gift_match_dismissed';
+    case GiftLinked = 'gift_linked';
     case ItemEdited = 'item_edited';
     case ItemDeleted = 'item_deleted';
     case MemberInvited = 'member_invited';

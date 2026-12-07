@@ -8,7 +8,7 @@ import { TOAST_MS } from '@/wishlist/useGuestClaims';
 import { claimedByOther, guestItem, guestList, LIST_ID, ME, SENTINEL_CLAIMER } from './fixtures';
 
 function fakeClient(
-  overrides: Partial<{ claim: jest.Mock; release: jest.Mock; setClaimDone: jest.Mock; addGift: jest.Mock; removeGift: jest.Mock }> = {},
+  overrides: Partial<{ claim: jest.Mock; release: jest.Mock; setClaimDone: jest.Mock; addGift: jest.Mock; removeGift: jest.Mock; linkGift: jest.Mock }> = {},
 ) {
   return {
     claim: overrides.claim ?? jest.fn((id: string) => Promise.resolve(applyClaim(guestItem({ id }), ME))),
@@ -22,6 +22,8 @@ function fakeClient(
         Promise.resolve({ id: 'GIFT2', name: input.name, notes: null, user: ME, mine: true, created_at: '2026-12-07T10:00:00Z' }),
       ),
     removeGift: overrides.removeGift ?? jest.fn(() => Promise.resolve({ removed: true })),
+    linkGift: overrides.linkGift ?? jest.fn((_gift: string, item: string) => Promise.resolve(applyDone(applyClaim(guestItem({ id: item }), ME), true))),
+    dismissMatch: jest.fn(() => Promise.resolve({})),
   };
 }
 
@@ -131,6 +133,22 @@ describe('GuestListView claim flow', () => {
     expect(await within(section).findByText('Rain boots')).toBeInTheDocument();
     expect(client.addGift).toHaveBeenCalledWith(LIST_ID, { name: 'Rain boots' });
     expect(within(section).getByRole('button', { name: /Remove Rain boots/ })).toBeInTheDocument();
+  });
+
+  it('asks the giver about a match and links it', async () => {
+    const client = fakeClient();
+    const mineGift = { id: 'GIFT1', name: 'E-reader', notes: null, user: ME, mine: true, created_at: '2026-12-01T10:00:00Z' };
+    const match = { id: 'M1', gift_id: 'GIFT1', item_id: '01JDEXAMPLE0000000000ITEM1', source: 'check' as const, reason: null, dismissed: false, created_at: '2026-12-02T10:00:00Z' };
+    render(<GuestListView list={{ ...guestList(), gifts: [mineGift], gift_matches: [match] }} me={ME} client={client} />);
+
+    const row = card('E-reader with warm light');
+    expect(within(row).getByRole('note')).toHaveTextContent('Is this the “E-reader” you already got?');
+    fireEvent.click(within(row).getByRole('button', { name: "Yes, that's it" }));
+
+    expect(await within(card('E-reader with warm light')).findByText('You got this')).toBeInTheDocument();
+    expect(client.linkGift).toHaveBeenCalledWith('GIFT1', '01JDEXAMPLE0000000000ITEM1');
+    expect(screen.queryByRole('note')).toBeNull();
+    expect(within(screen.getByRole('region', { name: 'Other gifts' })).queryByText('E-reader')).toBeNull();
   });
 });
 
