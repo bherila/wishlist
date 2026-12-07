@@ -58,6 +58,10 @@ final class CodeExecutionTest extends TestCase
         // Cloudflare's form, an async arrow function, works too.
         $this->tool(CodeMode::EXECUTE, ['code' => 'async () => (await api.context_get({})).data.via'])
             ->assertJsonPath('result.structuredContent.result', 'mcp');
+        // Objects keep their shape: an empty or numeric-keyed object is not a list.
+        $this->assertStringContainsString('"result":{"empty":{},"indexed":{"0":"a","1":"b"},"list":[]}',
+            (string) $this->tool(CodeMode::EXECUTE, ['code' => 'return { empty: {}, indexed: { 0: "a", 1: "b" }, list: [] };'])->getContent());
+
         // A body may start with a helper declaration; only a lone expression is called.
         $this->tool(CodeMode::EXECUTE, ['code' => 'async function via() { return (await api.context_get({})).data.via; } return await via();'])
             ->assertJsonPath('result.structuredContent.result', 'mcp');

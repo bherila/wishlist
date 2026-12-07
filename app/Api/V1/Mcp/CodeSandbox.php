@@ -182,7 +182,8 @@ final class CodeSandbox
             return ['error' => sprintf('The result is %d bytes, more than the %d one run may return. Return less: pick the fields you need, or summarize in the code.', strlen($result), $maxResult)] + $outcome;
         }
 
-        return ['ok' => true, 'result' => is_string($result) ? json_decode($result, true) : null] + $outcome;
+        // Objects stay objects: decoded to arrays, {} and {"0": ...} would go back out as lists.
+        return ['ok' => true, 'result' => is_string($result) ? json_decode($result, false) : null] + $outcome;
     }
 
     /**
