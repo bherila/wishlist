@@ -197,3 +197,12 @@ create provider identities, claim gifts or read family-only conversations. Reads
 write results use the owner projection. Every successful setup write records the
 actual administrator, target owner and operation in `list_events` in the same
 transaction; an audit failure rolls back the change.
+
+**Deployment settings** (`/admin/settings`, `admin.settings.get`) show the same administrators
+the `.env` keys and what they add up to. A value is shown only when its name is a recognised
+setting (`_ENABLED`, `_URL`, `_MODEL`, ...) that does not mention a key, secret, password, token
+and the like, and the value itself does not look like a credential (a URL with a user or a query,
+a long mixed-case alphanumeric run, `base64:`, a PEM block); every other key is reported only as
+set or not set (`DeploymentSettings::showable`, tested in `AdminSettingsTest`). The account menu's
+link to the page is cached in the session for ten minutes so ordinary page loads do not ask the
+provider; the page and the operation ask it on every request.

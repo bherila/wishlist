@@ -54,7 +54,7 @@ final class AgentApiTest extends TestCase
         $this->assertSame([
             'context.get',
             'admin.users.search', 'admin.lists.list', 'admin.lists.get', 'admin.lists.create', 'admin.lists.update',
-            'admin.items.create', 'admin.items.update', 'admin.items.delete', 'admin.items.reorder', 'admin.members.list', 'admin.members.invite', 'admin.members.update',
+            'admin.items.create', 'admin.items.update', 'admin.items.delete', 'admin.items.reorder', 'admin.members.list', 'admin.members.invite', 'admin.members.update', 'admin.settings.get',
             'lists.list', 'lists.get', 'lists.create', 'lists.update', 'lists.archive',
             'items.create', 'items.update', 'items.delete', 'items.reorder', 'items.follow', 'items.unfollow',
             'claims.claim', 'claims.update', 'claims.release', 'gifts.create', 'gifts.update', 'gifts.delete', 'gifts.matches.create', 'gifts.matches.dismiss', 'gifts.link', 'messages.list', 'messages.post', 'members.list', 'members.invite', 'members.resend', 'members.update', 'members.remove',

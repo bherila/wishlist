@@ -28,6 +28,7 @@ final class AdminSurfaces implements SurfaceRegistrations
             'admin.members.list' => ['GET', fn (F $f): string => '/admin/users/'.$f->owner->id.'/lists/'.$f->list->id.'/members', fn (F $f): array => []],
             'admin.members.update' => ['PUT', fn (F $f): string => '/admin/users/'.$f->owner->id.'/lists/'.$f->list->id.'/members/'.$f->guestMember->id, fn (F $f): array => ['role' => 'owner']],
             'admin.members.invite' => ['POST', fn (F $f): string => '/admin/users/'.$f->owner->id.'/lists/'.$f->list->id.'/members', fn (F $f): array => ['emails' => ['new@example.test']]],
+            'admin.settings.get' => ['GET', fn (F $f): string => '/admin/settings', fn (F $f): array => []],
         ];
         $canaries = [
             'admin.users.search' => ['Olive Owner'], 'admin.lists.list' => ['Census list'],
@@ -35,6 +36,7 @@ final class AdminSurfaces implements SurfaceRegistrations
             'admin.lists.update' => ['Updated'], 'admin.items.create' => ['New thing'],
             'admin.items.update' => ['Renamed teapot'], 'admin.members.invite' => ['new@example.test'],
             'admin.members.list' => ['Gwen Guest', 'pending@example.test'], 'admin.members.update' => ['Gwen Guest'],
+            'admin.settings.get' => ['Duplicate check'],
         ];
         $surfaces = [];
         foreach ($requests as $id => [$method, $path, $body]) {

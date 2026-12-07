@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Api\V1;
 
+use App\Api\V1\Handlers\AdminSettingsHandler;
 use App\Api\V1\Handlers\AdminSetupHandler;
 use App\Api\V1\Handlers\AiKeyHandler;
 use App\Api\V1\Handlers\ClaimHandler;
@@ -177,6 +178,8 @@ final class Operations
             self::op('admin.members.update', 'Change a member\'s role for another user', 'Make a member of a list the selected user owns a co-owner or a guest. An owner never sees claims, a co-owner included; the list\'s last owner cannot be made a guest. Find member ids with admin.members.list. Administrator only; audited.',
                 Effect::LocalWrite, $adminMembers, 'PUT', '/admin/users/{user}/lists/{list}/members/{member}', [AdminSetupHandler::class, 'updateMember'],
                 Schema::object(['user' => $ownerId, 'list' => $listId, 'member' => $memberId, 'role' => $role], ['user', 'list', 'member', 'role']), self::data($member), idempotent: true),
+            self::op('admin.settings.get', 'Get deployment settings', 'The deployment\'s environment settings, each as set or not set, with a value shown only when it is harmless (never a key, secret, password or token), and what they add up to: the duplicate check, code mode, MCP, mail and the queue. Administrator only.',
+                Effect::Read, $adminRead, 'GET', '/admin/settings', [AdminSettingsHandler::class, 'show'], $empty, self::data(self::adminSettingsSchema())),
 
             self::op('lists.list', 'List lists', 'Your own lists (mine) and the lists shared with you (shared). Your own lists never show claim data.',
                 Effect::Read, new Requirement(['lists:read']), 'GET', '/lists', [ListHandler::class, 'index'], $empty,
@@ -434,6 +437,36 @@ final class Operations
             'gifts' => Schema::list(self::giftSchema(), 1000, 'Guests only: other gifts guests got the owner that are not on the list.'),
             'gift_matches' => Schema::list(self::matchSchema(), 1000, 'Guests only: items that may be one of those gifts, waiting for the giver to link or dismiss.'),
         ], [...self::LIST_REQUIRED, 'items']);
+    }
+
+    /** @return array<string, mixed> */
+    private static function adminSettingsSchema(): array
+    {
+        $nullableString = static fn (int $max): array => Schema::string($max, nullable: true);
+
+        return Schema::object([
+            'release' => ['anyOf' => [Schema::object(['id' => $nullableString(100), 'commit' => $nullableString(100), 'created_at' => $nullableString(100)], ['id', 'commit', 'created_at']), ['type' => 'null']], 'description' => 'The deployed release, when the deploy left its marker.'],
+            'runtime' => Schema::object([
+                'php' => Schema::string(50),
+                'laravel' => Schema::string(50),
+                'environment' => Schema::string(50),
+                'debug' => Schema::boolean(),
+                'config_cached' => Schema::boolean('Whether configuration is cached: then a .env edit takes effect only after php artisan config:cache.'),
+                'env_file' => Schema::boolean('Whether the .env file could be read.'),
+            ], ['php', 'laravel', 'environment', 'debug', 'config_cached', 'env_file']),
+            'features' => Schema::list(Schema::object([
+                'name' => Schema::string(100),
+                'status' => Schema::enum(['on', 'off', 'partial']),
+                'detail' => Schema::string(1000),
+            ], ['name', 'status', 'detail']), 20),
+            'settings' => Schema::list(Schema::object([
+                'key' => Schema::string(200),
+                'set' => Schema::boolean(),
+                'value' => Schema::string(300, 'Shown only for a harmless setting; null when hidden or not set.', nullable: true),
+                'hidden' => Schema::boolean('Set, but its value is not shown.'),
+                'in_file' => Schema::boolean('Whether the .env file names it.'),
+            ], ['key', 'set', 'value', 'hidden', 'in_file']), 1000),
+        ], ['release', 'runtime', 'features', 'settings']);
     }
 
     /** @return array<string, mixed> */

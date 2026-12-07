@@ -175,6 +175,23 @@ export interface Gift {
 
 export type AiProvider = 'anthropic' | 'gemini' | 'bedrock';
 
+/** `admin.settings.get`: one environment setting. `value` is null when it is hidden or not set. */
+export interface DeploymentSetting {
+  key: string;
+  set: boolean;
+  value: string | null;
+  hidden: boolean;
+  in_file: boolean;
+}
+
+/** `admin.settings.get`: the deployment's settings for an administrator, never its secrets. */
+export interface DeploymentSettings {
+  release: { id: string | null; commit: string | null; created_at: string | null } | null;
+  runtime: { php: string; laravel: string; environment: string; debug: boolean; config_cached: boolean; env_file: boolean };
+  features: { name: string; status: 'on' | 'off' | 'partial'; detail: string }[];
+  settings: DeploymentSetting[];
+}
+
 /** `ai_key.get`: your own model key for the duplicate check. The key itself is never returned. */
 export interface AiKeyStatus {
   configured: boolean;
