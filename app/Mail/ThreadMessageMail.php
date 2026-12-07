@@ -138,8 +138,18 @@ class ThreadMessageMail extends Mailable implements ShouldQueue
         return $initials === '' ? '?' : $initials;
     }
 
+    /**
+     * The right-hand side of every thread Message-ID. MAIL_MESSAGE_ID_DOMAIN pins it, so moving
+     * the reply domain does not change the thread root and split conversations people already
+     * have in their mail clients; otherwise it follows the reply domain.
+     */
     private static function idDomain(): string
     {
+        $pinned = config('inbound-mail.message_id_domain');
+        if (is_string($pinned) && trim($pinned) !== '') {
+            return strtolower(trim($pinned));
+        }
+
         $domain = ReplyAddress::domain();
         if ($domain !== null) {
             return $domain;

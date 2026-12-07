@@ -19,6 +19,11 @@ return [
         explode(',', (string) env('MAIL_REPLY_LEGACY_DOMAINS', '')),
     ), fn (string $domain): bool => $domain !== '')),
 
+    // The domain in thread Message-IDs and the thread root (`t.<hash>@<domain>`). Unset, it
+    // follows the reply domain. When the reply domain moves, set this to the old one so the
+    // thread root stays the same and existing conversations keep threading.
+    'message_id_domain' => env('MAIL_MESSAGE_ID_DOMAIN'),
+
     // imap, or null (nothing is fetched). brevo and ses are documented stubs.
     'driver' => env('MAIL_INBOUND_DRIVER', 'imap'),
 
