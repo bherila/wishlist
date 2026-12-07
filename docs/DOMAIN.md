@@ -144,7 +144,8 @@ Each Action is a plain class with a `handle()` method. It validates its input, a
 | `messages.list` / `messages.post` | `ListMessages` / `PostMessage` (web, API and inbound mail) | member |
 | follow / mute | `SetItemMuted` | member |
 | `members.list` | `ListMembers` | member |
-| `members.invite` / `resend` / `remove` | `InviteMember` / `ResendInvitation` / `RemoveMember` | owner |
+| `members.invite` / `resend` / `remove` | `InviteMembers` (each address through `InviteMember`) / `ResendInvitation` / `RemoveMember` | owner |
+| `admin.members.invite` | `InviteMembers` as the named owner (`AdminSetupHandler`, audited) | provider administrator, for an owner |
 | `invites.suggest` | `SuggestInvitees` (≤8 people sharing a list with the inviter) | owner |
 | sign-in | `ApplyPendingInvitations` (from `OAuthLoginController::afterSignIn`) | internal |
 

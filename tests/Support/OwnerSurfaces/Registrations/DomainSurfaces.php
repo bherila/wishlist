@@ -9,6 +9,7 @@ use App\Domain\Lists\Actions\CreateItem;
 use App\Domain\Lists\Actions\CreateList;
 use App\Domain\Lists\Actions\DeleteItem;
 use App\Domain\Lists\Actions\InviteMember;
+use App\Domain\Lists\Actions\InviteMembers;
 use App\Domain\Lists\Actions\ListLists;
 use App\Domain\Lists\Actions\ListMembers;
 use App\Domain\Lists\Actions\ListMessages;
@@ -47,6 +48,7 @@ final class DomainSurfaces implements SurfaceRegistrations
             'action:PostMessage' => OwnerSurface::probe(fn (F $f) => app(PostMessage::class)->handle($f->owner, $f->claimedItem, ['body' => 'Owner reply', 'audience' => 'guests']), ['everyone']),
             'action:ListMessages' => OwnerSurface::probe(fn (F $f) => app(ListMessages::class)->handle($f->owner, $f->claimedItem), [F::CANARY_QUESTION, F::CANARY_ANSWER]),
             'action:SetItemMuted' => OwnerSurface::probe(fn (F $f) => app(SetItemMuted::class)->handle($f->owner, $f->claimedItem, true)),
+            'action:InviteMembers' => OwnerSurface::probe(fn (F $f) => app(InviteMembers::class)->handle($f->owner, $f->list, ['new@example.test', 'gwen@example.test'], null), ['new@example.test']),
             'action:InviteMember' => OwnerSurface::probe(fn (F $f) => app(InviteMember::class)->handle($f->owner, $f->list, ['email' => 'new@example.test']), ['new@example.test']),
             'action:ResendInvitation' => OwnerSurface::probe(fn (F $f) => app(ResendInvitation::class)->handle($f->owner, $f->pendingMember), ['pending@example.test']),
             'action:RemoveMember' => OwnerSurface::probe(fn (F $f) => app(RemoveMember::class)->handle($f->owner, $f->guestMember)),

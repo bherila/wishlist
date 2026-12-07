@@ -5,6 +5,7 @@ namespace Tests\Feature\Api;
 use App\Api\V1\Mcp\CodeMode;
 use App\Api\V1\Operations;
 use App\Api\V1\Scopes;
+use App\Domain\Lists\Events\InvitationRequested;
 use App\Domain\Lists\ListEventType;
 use App\Models\ListEvent;
 use App\Models\ListMember;
@@ -12,6 +13,7 @@ use App\Models\User;
 use App\Models\WishList;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request as ClientRequest;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Testing\TestResponse;
 use Laravel\Passport\Passport;
@@ -122,6 +124,41 @@ final class AdminSetupTest extends TestCase
             $this->assertSame($this->admin->id, $event->actor_id);
             $this->assertSame($owner->id, $event->data['owner_id']);
         }
+    }
+
+    public function test_admin_invites_people_as_the_selected_owner_and_the_call_is_audited_to_the_admin(): void
+    {
+        Event::fake([InvitationRequested::class]);
+        $f = $this->fixture;
+        $invited = $this->rpc('tools/call', ['name' => 'admin_members_invite', 'arguments' => [
+            'user' => $f->owner->id, 'list' => $f->list->id, 'emails' => ['new.person@example.test', $f->owner->email], 'note' => 'From Olive',
+        ]]);
+        $this->assertFalse((bool) $invited->json('result.isError'), json_encode($invited->json(), JSON_THROW_ON_ERROR));
+        $invited->assertJsonPath('result.structuredContent.data.failed.0.code', 'already_member');
+        $this->assertDatabaseHas('list_members', ['list_id' => $f->list->id, 'email' => 'new.person@example.test', 'invited_by_id' => $f->owner->id, 'role' => 'guest']);
+        $this->assertDatabaseMissing('list_members', ['list_id' => $f->list->id, 'user_id' => $this->admin->id]);
+        Event::assertDispatched(InvitationRequested::class, fn (InvitationRequested $event): bool => $event->inviter->is($f->owner) && $event->note === 'From Olive');
+
+        $audit = ListEvent::query()->where('list_id', $f->list->id)->where('type', ListEventType::AdminSetup)->sole();
+        $this->assertSame($this->admin->id, $audit->actor_id);
+        $this->assertSame(['operation' => 'members.invite', 'owner_id' => $f->owner->id], $audit->data);
+
+        // Nobody invited: 422, and nothing to audit.
+        $this->withToken('test-token')->postJson('/api/v1/admin/users/'.$f->owner->id.'/lists/'.$f->list->id.'/members', ['emails' => [$f->owner->email]])
+            ->assertStatus(422)->assertJsonPath('data.failed.0.code', 'already_member');
+        $this->assertSame(1, ListEvent::query()->where('type', ListEventType::AdminSetup)->count());
+    }
+
+    public function test_admin_invites_only_for_an_owner_of_the_named_list(): void
+    {
+        Event::fake([InvitationRequested::class]);
+        $f = $this->fixture;
+        $this->withToken('test-token')->postJson('/api/v1/admin/users/'.$f->guest->id.'/lists/'.$f->list->id.'/members', ['emails' => ['x@example.test']])->assertForbidden();
+        $this->postJson('/api/v1/admin/users/'.$f->outsider->id.'/lists/'.$f->list->id.'/members', ['emails' => ['x@example.test']])->assertNotFound();
+        $this->authority = false;
+        $this->postJson('/api/v1/admin/users/'.$f->owner->id.'/lists/'.$f->list->id.'/members', ['emails' => ['x@example.test']])->assertForbidden();
+        $this->assertDatabaseMissing('list_members', ['email' => 'x@example.test']);
+        Event::assertNotDispatched(InvitationRequested::class);
     }
 
     public function test_authority_must_match_the_bound_subject_and_active_local_provider_account(): void

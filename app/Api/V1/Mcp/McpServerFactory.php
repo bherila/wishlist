@@ -108,7 +108,7 @@ MARKDOWN;
         return Server::builder()
             ->setServerInfo(name: self::SERVER_NAME, version: self::SERVER_VERSION, title: self::SERVER_NAME)
             ->setInstructions(self::INSTRUCTIONS.(array_any($report->available, static fn (Operation $operation): bool => str_starts_with($operation->id, 'admin.'))
-                ? "\n\nAdministrative owner setup is available. Find the intended owner with admin_users_search, confirm the returned owner and list with the person, then use the admin tools to create or edit their wishlist and items. These tools act for the named owner, return only the owner view, and audit the actual administrator. They do not expose claims or family-only messages.\n"
+                ? "\n\nAdministrative owner setup is available. Find the intended owner with admin_users_search, confirm the returned owner and list with the person, then use the admin tools to create or edit their wishlist and items, or admin_members_invite to invite people to it as its owner. These tools act for the named owner, return only the owner view, and audit the actual administrator. They do not expose claims or family-only messages.\n"
                 : ''))
             ->setCapabilities(new ServerCapabilities(
                 tools: true,
