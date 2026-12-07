@@ -286,7 +286,7 @@ jobs:
 
       - name: Full suite on MariaDB
         timeout-minutes: 8
-        run: ./vendor/bin/phpunit --configuration phpunit.mariadb.xml --exclude-group mariadb,sandbox
+        run: ./vendor/bin/phpunit --configuration phpunit.mariadb.xml --exclude-group mariadb --exclude-group sandbox
 
   # End-to-end smoke: the real app (`php artisan serve`, a fresh seeded SQLite file) driven by
   # Chromium only. The test-only sign-in route exists because playwright.config.ts sets both
