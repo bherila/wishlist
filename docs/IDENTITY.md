@@ -239,9 +239,15 @@ include owner-setup tools. Start with `admin_users_search`, confirm the returned
 and use `admin_lists_list` / `admin_lists_get` to choose a list, or `admin_lists_create`
 to create one owned by that person. `admin_items_create`, `admin_items_update`,
 `admin_items_delete`, `admin_items_reorder` and `admin_lists_update` handle setup.
+`admin_members_invite` invites people to a list the named person owns, as that person:
+the invitation email, the provider sign-up, the daily invitation limits and the list's
+history name the owner, and the audit names the administrator too. It needs the
+`members:write` scope. An administrator who is not on a list and calls the ordinary
+`members_invite` on it gets a 403 that points here; anyone else not on a list still
+gets a 404, so the list's existence is never confirmed to them.
 Read tools in core listing mode are reached through `search_operations` and
 `call_operation`, as with other reads. Write tools are separate so clients can request
-confirmation. Connections need the appropriate list read/write OAuth scope.
+confirmation. Connections need the appropriate list read/write or members:write OAuth scope.
 
 Only existing local accounts with an active provider binding may be selected. The
 administrator is not added as an owner or guest. Existing lists require the named

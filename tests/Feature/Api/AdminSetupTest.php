@@ -2,9 +2,11 @@
 
 namespace Tests\Feature\Api;
 
+use App\Api\V1\Handlers\MemberHandler;
 use App\Api\V1\Mcp\CodeMode;
 use App\Api\V1\Operations;
 use App\Api\V1\Scopes;
+use App\Domain\Lists\Events\InvitationRequested;
 use App\Domain\Lists\ListEventType;
 use App\Models\ListEvent;
 use App\Models\ListMember;
@@ -12,7 +14,9 @@ use App\Models\User;
 use App\Models\WishList;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request as ClientRequest;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Testing\TestResponse;
 use Laravel\Passport\Passport;
 use Symfony\Component\HttpFoundation\Response;
@@ -124,6 +128,59 @@ final class AdminSetupTest extends TestCase
         }
     }
 
+    public function test_admin_invites_people_as_the_selected_owner_and_the_call_is_audited_to_the_admin(): void
+    {
+        Event::fake([InvitationRequested::class]);
+        $f = $this->fixture;
+        $invited = $this->rpc('tools/call', ['name' => 'admin_members_invite', 'arguments' => [
+            'user' => $f->owner->id, 'list' => $f->list->id, 'emails' => ['new.person@example.test', $f->owner->email], 'note' => 'From Olive',
+        ]]);
+        $this->assertFalse((bool) $invited->json('result.isError'), json_encode($invited->json(), JSON_THROW_ON_ERROR));
+        $invited->assertJsonPath('result.structuredContent.data.failed.0.code', 'already_member');
+        $this->assertDatabaseHas('list_members', ['list_id' => $f->list->id, 'email' => 'new.person@example.test', 'invited_by_id' => $f->owner->id, 'role' => 'guest']);
+        $this->assertDatabaseMissing('list_members', ['list_id' => $f->list->id, 'user_id' => $this->admin->id]);
+        Event::assertDispatched(InvitationRequested::class, fn (InvitationRequested $event): bool => $event->inviter->is($f->owner) && $event->note === 'From Olive');
+
+        $audit = ListEvent::query()->where('list_id', $f->list->id)->where('type', ListEventType::AdminSetup)->sole();
+        $this->assertSame($this->admin->id, $audit->actor_id);
+        $this->assertSame(['operation' => 'members.invite', 'owner_id' => $f->owner->id], $audit->data);
+
+        // Nobody invited: 422, and nothing to audit.
+        $this->withToken('test-token')->postJson('/api/v1/admin/users/'.$f->owner->id.'/lists/'.$f->list->id.'/members', ['emails' => [$f->owner->email]])
+            ->assertStatus(422)->assertJsonPath('data.failed.0.code', 'already_member');
+        $this->assertSame(1, ListEvent::query()->where('type', ListEventType::AdminSetup)->count());
+    }
+
+    public function test_admin_invites_only_for_an_owner_of_the_named_list(): void
+    {
+        Event::fake([InvitationRequested::class]);
+        $f = $this->fixture;
+        $this->withToken('test-token')->postJson('/api/v1/admin/users/'.$f->guest->id.'/lists/'.$f->list->id.'/members', ['emails' => ['x@example.test']])->assertForbidden();
+        $this->postJson('/api/v1/admin/users/'.$f->outsider->id.'/lists/'.$f->list->id.'/members', ['emails' => ['x@example.test']])->assertNotFound();
+        $this->authority = false;
+        $this->postJson('/api/v1/admin/users/'.$f->owner->id.'/lists/'.$f->list->id.'/members', ['emails' => ['x@example.test']])->assertForbidden();
+        $this->assertDatabaseMissing('list_members', ['email' => 'x@example.test']);
+        Event::assertNotDispatched(InvitationRequested::class);
+    }
+
+    public function test_members_invite_tells_an_administrator_off_the_list_403_and_a_stranger_still_404(): void
+    {
+        Event::fake([InvitationRequested::class]);
+        $f = $this->fixture;
+        $path = '/api/v1/lists/'.$f->list->id.'/members';
+        $this->withToken('test-token')->postJson($path, ['emails' => ['x@example.test']])
+            ->assertForbidden()->assertJsonPath('message', MemberHandler::ADMINISTRATOR_OFF_LIST);
+        $this->rpc('tools/call', ['name' => 'members_invite', 'arguments' => ['list' => $f->list->id, 'emails' => ['x@example.test']]])
+            ->assertJsonPath('result.isError', true)
+            ->assertJsonPath('result.content.0.text', MemberHandler::ADMINISTRATOR_OFF_LIST);
+
+        // Without administrator authority the same caller is a stranger: the list stays unconfirmed.
+        $this->authority = false;
+        $this->withToken('test-token')->postJson($path, ['emails' => ['x@example.test']])->assertNotFound();
+        $this->assertDatabaseMissing('list_members', ['email' => 'x@example.test']);
+        Event::assertNotDispatched(InvitationRequested::class);
+    }
+
     public function test_authority_must_match_the_bound_subject_and_active_local_provider_account(): void
     {
         foreach ([['subject' => 'someone-else'], ['active' => false], ['contract_version' => 2], ['credential_version' => '0'], ['recovery_epoch' => 0]] as $invalid) {
@@ -175,6 +232,21 @@ final class AdminSetupTest extends TestCase
         });
         $this->withToken('test-token')->postJson('/api/v1/admin/users/'.$this->fixture->owner->id.'/lists', ['title' => 'Must roll back', 'occasion' => 'other'])->assertStatus(500);
         $this->assertSame($before, WishList::query()->count());
+    }
+
+    public function test_admin_invitations_roll_back_and_are_never_sent_if_their_audit_cannot_be_recorded(): void
+    {
+        Queue::fake();
+        ListEvent::creating(static function (ListEvent $event): void {
+            if ($event->type === ListEventType::AdminSetup) {
+                throw new \RuntimeException('Synthetic audit failure');
+            }
+        });
+        $f = $this->fixture;
+        $this->withToken('test-token')->postJson('/api/v1/admin/users/'.$f->owner->id.'/lists/'.$f->list->id.'/members', ['emails' => ['rolled.back@example.test']])->assertStatus(500);
+        $this->assertDatabaseMissing('list_members', ['email' => 'rolled.back@example.test']);
+        $this->assertDatabaseMissing('list_events', ['list_id' => $f->list->id, 'type' => ListEventType::MemberInvited->value]);
+        Queue::assertNothingPushed();
     }
 
     public function test_a_target_whose_provider_access_ended_cannot_receive_admin_setup(): void

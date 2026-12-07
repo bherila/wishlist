@@ -41,6 +41,7 @@ final class Operations
     public const array SHARED_LIMITERS = [
         'members.invite' => 'api-invites',
         'members.resend' => 'api-invites',
+        'admin.members.invite' => 'api-invites',
         'push.subscriptions.create' => 'push-subscriptions',
         'push.subscriptions.delete' => 'push-subscriptions',
         'notifications.preferences.update' => 'notification-preferences',
@@ -119,6 +120,12 @@ final class Operations
         $ownerId = Schema::integer('The user id returned by admin_users_search. This person must own the named list.', 1);
         $adminRead = new Requirement(['lists:read'], permissions: [ProviderAdministration::PERMISSION]);
         $adminWrite = new Requirement(['lists:write'], permissions: [ProviderAdministration::PERMISSION]);
+        $inviteEmails = Schema::list(Schema::string(254, min: 3), 20);
+        $inviteNote = Schema::string(1000, nullable: true);
+        $inviteResult = Schema::object([
+            'members' => Schema::list($member, 20),
+            'failed' => Schema::list(Schema::object(['email' => Schema::string(254), 'code' => Schema::enum(['already_member', 'invalid', 'rate_limited']), 'message' => Schema::string(500)], ['email', 'code', 'message']), 20, 'Addresses not invited, each with a code and the reason.'),
+        ], ['members', 'failed']);
 
         return [
             self::op('context.get', 'Get context', 'Who you are, the scopes this credential carries, and which operations are withheld from it and why. Call this first.',
@@ -151,6 +158,9 @@ final class Operations
             self::op('admin.items.reorder', 'Order items for another user', 'Reorder all items on a list the selected user owns. Administrator only; audited.',
                 Effect::LocalWrite, $adminWrite, 'POST', '/admin/users/{user}/lists/{list}/items/reorder', [AdminSetupHandler::class, 'reorder'],
                 Schema::object(['user' => $ownerId, 'list' => $listId, 'item_ids' => Schema::list($itemId, 2000)], ['user', 'list', 'item_ids']), $none, idempotent: true),
+            self::op('admin.members.invite', 'Invite people for another user', 'Invite people by email to a list the selected user owns, as that owner: each gets an invitation email from them. Confirm the owner, list and addresses first. Administrator only; audited.',
+                Effect::ExternalWrite, new Requirement(['members:write'], permissions: [ProviderAdministration::PERMISSION]), 'POST', '/admin/users/{user}/lists/{list}/members', [AdminSetupHandler::class, 'invite'],
+                Schema::object(['user' => $ownerId, 'list' => $listId, 'emails' => $inviteEmails, 'note' => $inviteNote], ['user', 'list', 'emails']), self::data($inviteResult), [201]),
 
             self::op('lists.list', 'List lists', 'Your own lists (mine) and the lists shared with you (shared). Your own lists never show claim data.',
                 Effect::Read, new Requirement(['lists:read']), 'GET', '/lists', [ListHandler::class, 'index'], $empty,
@@ -209,11 +219,8 @@ final class Operations
                 Schema::object(['list' => $listId], ['list']), self::data(Schema::list($member, 1000))),
             self::op('members.invite', 'Invite people', 'Invite people to a list you own by email. Each gets an invitation email.',
                 Effect::ExternalWrite, new Requirement(['members:write']), 'POST', '/lists/{list}/members', [MemberHandler::class, 'store'],
-                Schema::object(['list' => $listId, 'emails' => Schema::list(Schema::string(254, min: 3), 20), 'note' => Schema::string(1000, nullable: true)], ['list', 'emails']),
-                self::data(Schema::object([
-                    'members' => Schema::list($member, 20),
-                    'failed' => Schema::list(Schema::object(['email' => Schema::string(254), 'code' => Schema::enum(['already_member', 'invalid', 'rate_limited']), 'message' => Schema::string(500)], ['email', 'code', 'message']), 20, 'Addresses not invited, each with a code and the reason.'),
-                ], ['members', 'failed'])), [201]),
+                Schema::object(['list' => $listId, 'emails' => $inviteEmails, 'note' => $inviteNote], ['list', 'emails']),
+                self::data($inviteResult), [201]),
             self::op('members.resend', 'Resend invitation', 'Send a member who has not joined their invitation again.',
                 Effect::ExternalWrite, new Requirement(['members:write']), 'POST', '/lists/{list}/members/{member}/resend', [MemberHandler::class, 'resend'],
                 Schema::object(['list' => $listId, 'member' => $memberId], ['list', 'member']), self::data($member)),
