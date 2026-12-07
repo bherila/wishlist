@@ -61,5 +61,15 @@ return [
 
     // When set, the mailbox host's own Authentication-Results header (with this
     // authserv-id) must report dmarc=pass, or the reply is held like a From mismatch.
+    // It applies to every source except those with their own entry below (Brevo), and
+    // once any trusted id is set, every source must authenticate.
     'trusted_authserv_id' => env('MAIL_INBOUND_TRUSTED_AUTHSERV_ID'),
+
+    // Brevo inbound parsing (docs/MAIL.md, "Brevo inbound parsing").
+    'brevo' => [
+        // The authserv-id of an Authentication-Results header Brevo's own MX adds to the
+        // headers it delivers, trusted only after the forged-header test in SECURITY.md.
+        // Brevo documents no such header; leave this unset until you have seen it.
+        'trusted_authserv_id' => env('MAIL_INBOUND_BREVO_TRUSTED_AUTHSERV_ID'),
+    ],
 ];
