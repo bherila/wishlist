@@ -68,6 +68,8 @@ final class WiringSurfaces implements SurfaceRegistrations
                 listUrl: 'https://app.example.test/lists/census',
                 settingsUrl: 'https://app.example.test/settings',
             )), [F::CANARY_ITEM, 'Census list']),
+            // The answer is a count of outcomes; the reply itself lands through PostMessage (probed).
+            'route:inbound-mail.brevo' => OwnerSurface::probe(fn (F $f, TestCase $t) => self::brevoReply($f, $t)),
             'route:mail.unsubscribe.show' => OwnerSurface::probe(fn (F $f, TestCase $t) => $t->get(self::unsubscribeUrl($f)), [F::CANARY_ITEM]),
             'route:mail.unsubscribe' => OwnerSurface::probe(fn (F $f, TestCase $t) => $t->post(self::unsubscribeUrl($f)), [F::CANARY_ITEM]),
             'route:members.invitation.show' => OwnerSurface::probe(function (F $f, TestCase $t) {
@@ -145,6 +147,23 @@ final class WiringSurfaces implements SurfaceRegistrations
     private static function unsubscribeUrl(F $f): string
     {
         return URL::signedRoute('mail.unsubscribe.show', ['item' => $f->claimedItem->id, 'user' => $f->owner->id], absolute: false);
+    }
+
+    /** The owner answers a thread email, delivered by Brevo's inbound webhook. */
+    private static function brevoReply(F $f, TestCase $t): mixed
+    {
+        config(['inbound-mail.reply_domain' => 'reply.example.test', 'inbound-mail.trusted_authserv_id' => null, 'inbound-mail.brevo.token' => 'census-brevo-token']);
+        $issued = app(ReplyAddress::class)->issue(ListThreads::subject($f->claimedItem), $f->owner->id, Audience::Everyone);
+
+        return $t->postJson('/api/inbound-mail/brevo', ['items' => [[
+            'Uuid' => ['census-brevo'],
+            'MessageId' => '<census-brevo@example.test>',
+            'From' => ['Name' => null, 'Address' => (string) $f->owner->email],
+            'To' => [['Name' => null, 'Address' => $issued->address]],
+            'Recipients' => [$issued->address],
+            'Subject' => 'Re: teapot',
+            'RawTextBody' => 'Thanks, everyone.',
+        ]]], ['Authorization' => 'Bearer census-brevo-token'])->assertOk()->assertJsonPath('statuses.posted', 1);
     }
 
     /** A reply the owner "sent" from another address, held for them to confirm. */

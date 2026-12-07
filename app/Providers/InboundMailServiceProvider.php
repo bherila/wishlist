@@ -47,7 +47,7 @@ class InboundMailServiceProvider extends ServiceProvider
 
             return match (config('inbound-mail.driver')) {
                 'imap' => new ImapSource($imap),
-                'brevo' => new BrevoInboundSource,
+                'brevo' => app(BrevoInboundSource::class),
                 'ses' => new SesInboundSource,
                 default => new NullSource,
             };
@@ -57,14 +57,12 @@ class InboundMailServiceProvider extends ServiceProvider
             (int) config('inbound-mail.max_reply_length', 5000),
         ));
 
-        $this->app->bind(SenderCheck::class, function (Application $app): SenderCheck {
-            $authservId = config('inbound-mail.trusted_authserv_id');
-
-            return new SenderCheck(
-                $app->make(ReplyParticipants::class),
-                is_string($authservId) && trim($authservId) !== '' ? trim($authservId) : null,
-            );
-        });
+        $this->app->bind(SenderCheck::class, fn (Application $app): SenderCheck => new SenderCheck(
+            $app->make(ReplyParticipants::class),
+            self::configured('inbound-mail.trusted_authserv_id'),
+            // Brevo delivers headers its own MX received: the mailbox host's id never applies to them.
+            ['brevo' => self::configured('inbound-mail.brevo.trusted_authserv_id')],
+        ));
 
         $this->app->bind(InboundPipeline::class, fn (Application $app): InboundPipeline => new InboundPipeline(
             $app->make(ReplyAddress::class),
@@ -76,5 +74,13 @@ class InboundMailServiceProvider extends ServiceProvider
             $app->make(HeldReplyNotifier::class),
             (int) config('inbound-mail.max_raw_bytes', 10 * 1024 * 1024),
         ));
+    }
+
+    /** A trimmed, non-empty string setting, or null. */
+    private static function configured(string $key): ?string
+    {
+        $value = config($key);
+
+        return is_string($value) && trim($value) !== '' ? trim($value) : null;
     }
 }

@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Support\InboundMail\Contracts\InboundMailSource;
+use App\Support\InboundMail\Contracts\PushInboundSource;
 use App\Support\InboundMail\InboundPipeline;
 use App\Support\InboundMail\Sources\ImapSource;
 use App\Support\InboundMail\Sources\NullSource;
@@ -20,6 +21,11 @@ class PollInboundMail extends Command
     {
         if ($source instanceof NullSource || ($source instanceof ImapSource && ! $source->configured())) {
             $this->line('Inbound mail is not configured; nothing to poll.');
+
+            return self::SUCCESS;
+        }
+        if ($source instanceof PushInboundSource) {
+            $this->line('Inbound mail arrives by webhook ('.$source->name().'); nothing to poll.');
 
             return self::SUCCESS;
         }

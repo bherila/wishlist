@@ -97,6 +97,42 @@ controller; [docs/IDENTITY.md](docs/IDENTITY.md)). What that trusts the provider
   forged `From` and their own `Authentication-Results: <id>; dmarc=pass` and skip the hold.
   Confirm the host's behaviour before setting the variable, by sending a message that
   carries a forged header and reading what arrives. Leave it unset when you cannot.
+- **Each source's authentication results are trusted separately.** `SenderCheck` reads
+  `MAIL_INBOUND_TRUSTED_AUTHSERV_ID` only in mail from sources without an id of their own,
+  and never in Brevo mail: Brevo delivers the headers the sender and earlier hops wrote,
+  so a sender could put the mailbox host's `dmarc=pass` there. Once any trusted id is set,
+  every source must authenticate, and a source with no trusted id holds every reply.
+- **The Brevo inbound token is the webhook's only credential.** Brevo signs nothing and its
+  webhooks are account-wide. `VerifyBrevoInboundToken` compares `MAIL_INBOUND_BREVO_TOKEN`
+  in constant time before reading the body, and the endpoint is a `404` while it is unset.
+  Anyone holding the token can post a message that claims any `From` and any headers, so
+  a leaked token reduces Brevo mail to what a reply token alone proves: the reply still
+  needs a live `r-<token>` address, and its `From` must match the recipient or it is held.
+  With `MAIL_INBOUND_BREVO_TRUSTED_AUTHSERV_ID` set, a token holder could also write Brevo's
+  verdict into the posted headers, so rotate a leaked token at once. Prefer the
+  `Authorization` header to `?token=`, which lands in access logs, and rotate the token
+  (application and webhook together) if it leaks. Items not addressed to an accepted reply
+  domain are dropped unrecorded, so other applications' mail on the account is not stored.
+- **`MAIL_INBOUND_BREVO_TRUSTED_AUTHSERV_ID` trusts Brevo's MX header handling, which Brevo
+  does not document.** Brevo's payload has no SPF, DKIM or DMARC result fields
+  (developers.brevo.com/docs/inbound-parse-webhooks); `Headers` is "the complete headers
+  list" of the message, which is the sender's and the earlier hops'. The variable is sound
+  only if Brevo's MX adds its own `Authentication-Results` with that authserv-id above any
+  incoming one, or removes incoming ones claiming it, and the `Headers` list keeps repeated
+  headers in order (topmost first). With it set, `dmarc=pass` means: the topmost
+  `Authentication-Results` naming Brevo's id says the `From` domain passed DMARC when Brevo's
+  MX received the message, so the domain's SPF or DKIM, aligned with `From`, vouched for the
+  sending server. It does not prove which person at that domain wrote the reply. Before
+  setting it, reply once and decode the stored message
+  (`InboundEmail::query()->latest('id')->first()->rawMessage()` in tinker) to find Brevo's
+  header; then send a reply that carries a forged
+  `Authentication-Results: <that id>; dmarc=pass` from a server the `From` domain does not
+  authorize, and confirm the stored copy shows Brevo's own failing verdict above it, or no
+  forged copy at all. Leave it unset when you cannot.
+- **A legacy reply domain keeps old reply addresses working.** Tokens carry no domain, so a
+  domain listed in `MAIL_REPLY_LEGACY_DOMAINS` resolves every unexpired token. That widens
+  nothing a token holder can do, but list only domains whose mail still reaches this
+  application, and remove each once it has drained.
 
 ## Optional provider-administrator owner setup
 
