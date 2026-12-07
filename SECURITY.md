@@ -17,9 +17,16 @@ removes any that no longer hold.
 - **The deploy host is the one whose key was pinned.** The shared deploy action connects only
   to a host whose key is in `SSH_KNOWN_HOSTS`, so it is only as trustworthy as the machine
   that captured that entry with `ssh-keyscan`.
-- **The deploy action is the code pinned in `deploy.yml`.** It runs with the deploy key, which
-  reaches every application on the account, so it is pinned to a full commit SHA rather than
-  a tag, and `DeployWorkflowTest` keeps every action in that workflow pinned the same way.
+- **The deploy key reaches only this application.** `SSH_USERNAME` is an account that owns
+  nothing but this site, and `WISHLIST_PRODUCTION_SSH_KEY` is authorized for it alone. The
+  host, not this repository, keeps that true.
+- **The web server reads only `public/`.** On the Linux host nginx runs as its own user and
+  reaches the account's files through ACLs that `scripts/deploy/grant-web-server-read.sh`
+  grants on each release: traversal of the application directory and read access to
+  `public/`, refusing any `public/` symlink that leads elsewhere. Private storage and `.env`
+  stay unreadable to it only as long as the host grants nothing broader.
+- **The deploy action is the code pinned in `deploy.yml`.** It runs with the deploy key, so it
+  is pinned to a full commit SHA rather than a tag, and `DeployWorkflowTest` keeps every action in that workflow pinned the same way.
   Moving the pin is a review of the action's diff, not a version bump.
 - **Cloud vendor bundles come from `main`.** `scripts/cloud/vendor-bundle.sh` installs a bundle
   only if it matches an immutable Actions artifact from a successful `cloud-vendor.yml` run
