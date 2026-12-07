@@ -66,10 +66,16 @@ function send(message: object): void {
   }
 }
 
-/** An agent may send a function body, or an async arrow / function expression as Cloudflare's examples do. */
-function wrap(code: string): string {
-  const expression = /^\s*(async\s+)?(\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>/.test(code) || /^\s*async\s+function\b/.test(code);
-  const body = expression ? `return await (${code})();` : code;
+/**
+ * An agent may send a function body, or a single expression: Cloudflare's examples send an async
+ * arrow function, which is called. Whether the code is one expression is decided by compiling it
+ * as one, not by its first words: `async function helper() {} return await helper();` is a body.
+ */
+function wrap(vm: QuickJSContext, code: string): string {
+  const probe = vm.evalCode(`(async () => (\n${code}\n))`, 'probe.js', { compileOnly: true });
+  const expression = probe.error === undefined;
+  (probe.error ?? probe.value).dispose();
+  const body = expression ? `const __value = (\n${code}\n);\nreturn await (typeof __value === 'function' ? __value() : __value);` : code;
 
   return `(async () => {\n  const __result = await (async () => {\n${body}\n  })();\n  return __result === undefined ? undefined : JSON.stringify(__result);\n})()`;
 }
@@ -162,7 +168,7 @@ async function main(): Promise<void> {
   operations.dispose();
   vm.unwrapResult(vm.evalCode(PRELUDE, 'prelude.js')).dispose();
 
-  const evaluated = vm.evalCode(wrap(job.code), 'agent.js');
+  const evaluated = vm.evalCode(wrap(vm, job.code), 'agent.js');
   if (evaluated.error) {
     finish({ ok: false, error: errorText(vm, evaluated.error) });
     evaluated.error.dispose();

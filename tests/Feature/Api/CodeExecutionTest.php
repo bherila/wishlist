@@ -58,6 +58,9 @@ final class CodeExecutionTest extends TestCase
         // Cloudflare's form, an async arrow function, works too.
         $this->tool(CodeMode::EXECUTE, ['code' => 'async () => (await api.context_get({})).data.via'])
             ->assertJsonPath('result.structuredContent.result', 'mcp');
+        // A body may start with a helper declaration; only a lone expression is called.
+        $this->tool(CodeMode::EXECUTE, ['code' => 'async function via() { return (await api.context_get({})).data.via; } return await via();'])
+            ->assertJsonPath('result.structuredContent.result', 'mcp');
     }
 
     public function test_an_owners_code_sees_only_the_owner_view(): void
