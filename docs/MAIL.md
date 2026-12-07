@@ -25,9 +25,12 @@ to send for. `deploy.yml` refuses to deploy without `MAIL_MAILER` and `MAIL_FROM
 - **Give the sender its own credential.** For SES, an IAM user limited to `ses:SendEmail` and
   `ses:SendRawEmail` (`SES_*`), rather than the S3 user. For Brevo, an API key used by this
   application alone, so it can be revoked without touching anything else.
-- **Queue mail that people wait for.** `Mail::to(...)->queue(...)`, or `ShouldQueue` on the
-  mailable, keeps a slow provider out of the request. The deployed queue worker (a line in the
-  host's crontab, paused and resumed by `deploy.yml`) sends it within the minute.
+- **Send through `App\Mail\Outbound::send()`**, never `Mail::` directly (a test enforces it).
+  A mailer marked `queues_delivery` in `config/mail.php` (Brevo) is handed each message at
+  once, because the provider queues and retries delivery itself; a refusal or outage falls
+  back to the queue, so mail is delayed, not lost. Any other mailer is queued, which keeps a
+  slow server out of the request; the deployed queue worker (a line in the host's crontab,
+  paused and resumed by `deploy.yml`) sends it within the minute.
 - **Throttle every route that sends mail** with a dedicated named limiter (AGENTS.md, Security
   invariants). Invitations especially: each one emails an address someone else typed.
 - **Failover** is a mailer too: point `MAIL_MAILER=failover` at a list such as
@@ -40,7 +43,7 @@ application (docs/IDENTITY.md); the application's own mail is everything after t
 
 `App\Mail\ThreadMessageMail` sends one new conversation message to one follower, and
 `App\Mail\InvitationMail` the invitation for someone who already has an account. Both
-take plain data (`App\Mail\Data\*`), never models, and both queue.
+take plain data (`App\Mail\Data\*`), never models, and both go out through `Outbound`.
 
 - **Who gets it** is `App\Mail\Recipients\RecipientPolicy`, computed at send time:
   followers who may see the message's audience, minus the author, muted followers,
@@ -68,7 +71,7 @@ take plain data (`App\Mail\Data\*`), never models, and both queue.
 - **Reply-To** is the recipient's own reply address, issued per email:
   `app(ReplyAddress::class)->issue(new ReplySubject('item', $item->id), $user->id, $audience)->address`.
 
-Send it with `Mail::queue(new ThreadMessageMail($data, $recipient))`: the mailable sets
+Send it with `Outbound::send(new ThreadMessageMail($data, $recipient))`: the mailable sets
 its own To, so do not also call `Mail::to()`. `App\Listeners\Lists\SendMessageNotifications`
 does this for every posted message (docs/DOMAIN.md, "Events"); `App\Domain\Lists\Mail\ThreadMessages`
 builds the data and each recipient's links.

@@ -10,6 +10,7 @@ use App\Domain\Lists\Occasion;
 use App\Domain\Lists\Push\InvitationPush;
 use App\Mail\Data\InvitationData;
 use App\Mail\InvitationMail;
+use App\Mail\Outbound;
 use App\Models\ListMember;
 use App\Models\NotificationPreference;
 use App\Models\User;
@@ -27,7 +28,6 @@ use BWH\Auth\OAuth\Invitations\IssuedInvitation;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Mail;
 use InvalidArgumentException;
 
 /**
@@ -82,7 +82,7 @@ final class SendInvitation implements ShouldQueue
         $preferences = NotificationPreference::forUser($invitee);
 
         if ($preferences->wants(NotificationType::Invitations, 'email')) {
-            Mail::queue(new InvitationMail(new InvitationData(
+            Outbound::send(new InvitationMail(new InvitationData(
                 inviterName: $inviter->name,
                 inviteeEmail: $invitee->email,
                 listTitle: $list->title,
