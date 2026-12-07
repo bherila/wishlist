@@ -95,6 +95,8 @@ export const api = {
 
   /** `claims.claim` (guest only) */
   claim: (item: Ulid, quantity = 1) => post<GuestItem>(paths.claim(item), { quantity }),
+  /** `claims.update` (guest only): mark the viewer's claim done, or not. */
+  setClaimDone: (item: Ulid, done: boolean) => put<GuestItem>(paths.claim(item), { done }),
   /** `claims.release` (guest only): "Put it back". */
   release: (item: Ulid) => del<GuestItem>(paths.claim(item)),
 

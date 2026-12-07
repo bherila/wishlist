@@ -140,6 +140,7 @@ Each Action is a plain class with a `handle()` method. It validates its input, a
 | `lists.update` / `lists.archive` | `UpdateList` / `ArchiveList` (archived: read-only) | owner |
 | `items.create` / `update` / `delete` / `reorder` | `CreateItem` / `UpdateItem` / `DeleteItem` / `ReorderItems` | owner |
 | `claims.claim` | `ClaimItem` (sets the caller's quantity; row-locked) | guest |
+| `claims.update` | `MarkClaimDone` (the caller's own claim: done or not; other guests see it) | guest |
 | `claims.release` | `ReleaseClaim` | guest |
 | `messages.list` / `messages.post` | `ListMessages` / `PostMessage` (web, API and inbound mail) | member |
 | follow / mute | `SetItemMuted` | member |

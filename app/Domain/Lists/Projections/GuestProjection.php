@@ -111,10 +111,12 @@ final class GuestProjection extends OwnerProjection
             'claimed_quantity' => $claimed,
             'available' => max(0, $item->quantity - $claimed),
             'my_claim_quantity' => $myClaim->quantity ?? 0,
+            'my_claim_done' => $myClaim?->done_at !== null,
             'claims' => $claims->map(fn (Claim $claim): array => [
                 'user' => ['id' => $claim->user_id, 'name' => $claim->user->name],
                 'quantity' => $claim->quantity,
                 'mine' => $claim->user_id === $this->viewer->user->id,
+                'done' => $claim->done_at !== null,
                 'created_at' => $claim->created_at->toJSON(),
             ])->values()->all(),
             'message_count' => $this->countMessages($item, MessageAudience::Guests) + $this->countMessages($item, MessageAudience::Everyone),

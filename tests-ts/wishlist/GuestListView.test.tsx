@@ -2,15 +2,18 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 
 import type { GuestItem } from '@/api/types';
 import { GuestListView } from '@/wishlist/GuestListView';
-import { applyClaim, applyRelease, matchesFilter } from '@/wishlist/projection';
+import { applyClaim, applyDone, applyRelease, matchesFilter } from '@/wishlist/projection';
 import { TOAST_MS } from '@/wishlist/useGuestClaims';
 
 import { claimedByOther, guestItem, guestList, ME, SENTINEL_CLAIMER } from './fixtures';
 
-function fakeClient(overrides: Partial<{ claim: jest.Mock; release: jest.Mock }> = {}) {
+function fakeClient(overrides: Partial<{ claim: jest.Mock; release: jest.Mock; setClaimDone: jest.Mock }> = {}) {
   return {
     claim: overrides.claim ?? jest.fn((id: string) => Promise.resolve(applyClaim(guestItem({ id }), ME))),
     release: overrides.release ?? jest.fn((id: string) => Promise.resolve(guestItem({ id }))),
+    setClaimDone:
+      overrides.setClaimDone ??
+      jest.fn((id: string, done: boolean) => Promise.resolve(applyDone(applyClaim(guestItem({ id }), ME), done))),
   };
 }
 
@@ -81,13 +84,29 @@ describe('GuestListView claim flow', () => {
   });
 
   it('shows a progress bar for quantity > 1', () => {
-    const settings: GuestItem = claimedByOther({ name: 'Place settings', quantity: 8, available: 5, claims: [{ user: { id: 3, name: 'Sam' }, quantity: 3, created_at: '2026-11-28T10:00:00Z', mine: false }] });
+    const settings: GuestItem = claimedByOther({ name: 'Place settings', quantity: 8, available: 5, claims: [{ user: { id: 3, name: 'Sam' }, quantity: 3, created_at: '2026-11-28T10:00:00Z', mine: false, done: false }] });
     render(<GuestListView list={guestList([settings])} me={ME} client={fakeClient()} />);
     const bar = screen.getByRole('progressbar');
     expect(bar).toHaveAttribute('aria-valuenow', '3');
     expect(bar).toHaveAttribute('aria-valuemax', '8');
     expect(screen.getByText(/5 of 8 still needed/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /I'll get one/ })).toBeInTheDocument();
+  });
+
+  it('marks my claim done, and shows a done claim by someone else as got', async () => {
+    const client = fakeClient();
+    const mine = applyClaim(guestItem(), ME);
+    const bought = claimedByOther({
+      claims: [{ user: { id: 99, name: 'Sam' }, quantity: 1, created_at: '2026-11-28T10:00:00Z', mine: false, done: true }],
+    });
+    render(<GuestListView list={guestList([mine, bought])} me={ME} client={client} />);
+
+    fireEvent.click(within(card('E-reader with warm light')).getByRole('button', { name: /Mark as done/ }));
+
+    expect(await within(card('E-reader with warm light')).findByText('You got this')).toBeInTheDocument();
+    expect(client.setClaimDone).toHaveBeenCalledWith('01JDEXAMPLE0000000000ITEM1', true);
+    expect(within(card('E-reader with warm light')).getByRole('button', { name: /Not done yet/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(card('Ceramic pour-over coffee set')).getByText(/Got by Sam/)).toBeInTheDocument();
   });
 });
 

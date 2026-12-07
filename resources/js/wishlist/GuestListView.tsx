@@ -1,4 +1,4 @@
-import { Check, ChevronLeft, ExternalLink, Gift, MessageCircle, ShieldCheck, Undo2, X } from 'lucide-react';
+import { Check, ChevronLeft, ExternalLink, Gift, MessageCircle, PackageCheck, ShieldCheck, Undo2, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 
 import type { GuestItem, GuestList, Person } from '@/api/types';
@@ -29,7 +29,7 @@ interface GuestListViewProps {
 }
 
 export function GuestListView({ list, me, client }: GuestListViewProps) {
-  const { items, toast, error, busy, claim, release, undo, dismiss, clearError } = useGuestClaims(list.items, me, client);
+  const { items, toast, error, busy, claim, release, setDone, undo, dismiss, clearError } = useGuestClaims(list.items, me, client);
   const [filter, setFilter] = useState<ItemFilter>('all');
   const owner = ownerNames(list.owners);
 
@@ -115,6 +115,7 @@ export function GuestListView({ list, me, client }: GuestListViewProps) {
                 busy={busy.has(item.id)}
                 onClaim={() => void claim(item.id)}
                 onRelease={() => void release(item.id)}
+                onDone={(done) => void setDone(item.id, done)}
               />
             ))}
             {visible.length === 0 ? (
@@ -184,9 +185,10 @@ interface GuestItemCardProps {
   busy: boolean;
   onClaim: () => void;
   onRelease: () => void;
+  onDone: (done: boolean) => void;
 }
 
-function GuestItemCard({ item, busy, onClaim, onRelease }: GuestItemCardProps) {
+function GuestItemCard({ item, busy, onClaim, onRelease, onDone }: GuestItemCardProps) {
   const status = claimStatus(item);
   const href = safeHref(item.url);
   const domain = linkDomain(item.url);
@@ -250,13 +252,31 @@ function GuestItemCard({ item, busy, onClaim, onRelease }: GuestItemCardProps) {
           <>
             <span className='inline-flex items-center justify-center gap-1.5 self-start rounded-full bg-claimed px-3 py-2 text-sm font-semibold text-claimed-foreground sm:self-end'>
               <Check className='size-4' aria-hidden='true' />
-              {item.my_claim_quantity > 1 ? `You're getting ${item.my_claim_quantity}` : "You're getting this"}
+              {item.my_claim_done
+                ? item.my_claim_quantity > 1
+                  ? `You got ${item.my_claim_quantity}`
+                  : 'You got this'
+                : item.my_claim_quantity > 1
+                  ? `You're getting ${item.my_claim_quantity}`
+                  : "You're getting this"}
             </span>
+            <Button
+              variant={item.my_claim_done ? 'outline' : 'default'}
+              className='h-11 text-sm font-semibold'
+              disabled={busy}
+              aria-pressed={item.my_claim_done}
+              onClick={() => onDone(!item.my_claim_done)}
+            >
+              <PackageCheck aria-hidden='true' />
+              {item.my_claim_done ? 'Not done yet' : 'Mark as done'}
+            </Button>
             <Button variant='outline' className='h-11 text-sm font-semibold' disabled={busy} onClick={onRelease}>
               <Undo2 aria-hidden='true' />
               Put it back
             </Button>
-            <span className='text-[13px] text-muted-foreground sm:text-right'>Makes it up for grabs again</span>
+            <span className='text-[13px] text-muted-foreground sm:text-right'>
+              {item.my_claim_done ? 'Everyone else sees you have it' : 'Done once you have bought it'}
+            </span>
           </>
         ) : null}
 
@@ -287,7 +307,7 @@ function ClaimedBy({ item }: { item: GuestItem }) {
     <>
       <span className='inline-flex items-center gap-2 self-start rounded-full bg-secondary py-1.5 pr-3 pl-1.5 text-sm font-medium text-secondary-foreground sm:self-end'>
         <Avatar name={first.user.name} size='sm' className='border-2 border-card' />
-        Claimed by {names}
+        {others.every((c) => c.done) ? 'Got by' : 'Claimed by'} {names}
       </span>
       <span className='text-[13px] text-muted-foreground sm:text-right'>{formatTimestamp(first.created_at)}</span>
     </>

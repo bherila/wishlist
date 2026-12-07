@@ -119,6 +119,8 @@ export interface Claim {
   created_at: IsoDateTime;
   /** True when this claim is the viewer's own. */
   mine: boolean;
+  /** Marked done: bought, wrapped or given. */
+  done: boolean;
 }
 
 export interface GuestItem extends OwnerItem {
@@ -127,6 +129,8 @@ export interface GuestItem extends OwnerItem {
   available: number;
   /** Units the viewer has claimed (0 when none). */
   my_claim_quantity: number;
+  /** The viewer marked their claim done. */
+  my_claim_done: boolean;
   /** All messages in both audiences. */
   message_count: number;
 }

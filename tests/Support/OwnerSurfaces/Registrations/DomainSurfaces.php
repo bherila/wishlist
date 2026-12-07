@@ -14,6 +14,7 @@ use App\Domain\Lists\Actions\InviteMembers;
 use App\Domain\Lists\Actions\ListLists;
 use App\Domain\Lists\Actions\ListMembers;
 use App\Domain\Lists\Actions\ListMessages;
+use App\Domain\Lists\Actions\MarkClaimDone;
 use App\Domain\Lists\Actions\PostMessage;
 use App\Domain\Lists\Actions\ReleaseClaim;
 use App\Domain\Lists\Actions\RemoveMember;
@@ -45,6 +46,7 @@ final class DomainSurfaces implements SurfaceRegistrations
             'action:DeleteItem' => OwnerSurface::probe(fn (F $f) => app(DeleteItem::class)->handle($f->owner, $f->claimedItem)),
             'action:ReorderItems' => OwnerSurface::probe(fn (F $f) => app(ReorderItems::class)->handle($f->owner, $f->list, ['item_ids' => [$f->overClaimedItem->id, $f->plainItem->id, $f->partialItem->id, $f->claimedItem->id]]), [F::CANARY_ITEM]),
             'action:ClaimItem' => OwnerSurface::refused(fn (F $f) => app(ClaimItem::class)->handle($f->owner, $f->plainItem), 'Claims are for guests; an owner gets a 403.'),
+            'action:MarkClaimDone' => OwnerSurface::refused(fn (F $f) => app(MarkClaimDone::class)->handle($f->owner, $f->claimedItem, true), 'Claims are for guests; an owner gets a 403.'),
             'action:ReleaseClaim' => OwnerSurface::refused(fn (F $f) => app(ReleaseClaim::class)->handle($f->owner, $f->claimedItem), 'Claims are for guests; an owner gets a 403.'),
             'action:PostMessage' => OwnerSurface::probe(fn (F $f) => app(PostMessage::class)->handle($f->owner, $f->claimedItem, ['body' => 'Owner reply', 'audience' => 'guests']), ['everyone']),
             'action:ListMessages' => OwnerSurface::probe(fn (F $f) => app(ListMessages::class)->handle($f->owner, $f->claimedItem), [F::CANARY_QUESTION, F::CANARY_ANSWER]),
