@@ -3,6 +3,7 @@
 namespace Tests\Support\OwnerSurfaces\Registrations;
 
 use App\Domain\Lists\Actions\CreateItem;
+use App\Domain\Lists\Actions\UpdateItem;
 use App\Domain\Lists\Events\InvitationRequested;
 use App\Domain\Lists\Events\MessagePosted;
 use App\Domain\Lists\Invitations\ProviderInvitationStatus;
@@ -24,6 +25,7 @@ use App\Support\InboundMail\InboundPipeline;
 use App\Support\InboundMail\ReplyAddress;
 use App\Support\Mail\Audience;
 use Illuminate\Support\Facades\URL;
+use Tests\Support\FakeModel;
 use Tests\Support\OwnerSurfaces\CensusFixture as F;
 use Tests\Support\OwnerSurfaces\OwnerInbox;
 use Tests\Support\OwnerSurfaces\OwnerSurface;
@@ -99,6 +101,12 @@ final class WiringSurfaces implements SurfaceRegistrations
             'listener:App\Listeners\Lists\RevokeRemovedMemberReplyTokens' => OwnerSurface::exempt('Revokes a removed member\'s reply tokens; sends and returns nothing.'),
             'listener:App\Listeners\Lists\RevokeProviderInvitation' => OwnerSurface::exempt('Revokes a pending invitation at the identity provider and drops the stored link; sends and returns nothing.'),
             'listener:App\Listeners\UpdateLastLoginDate' => OwnerSurface::exempt('Stamps the signed-in user\'s own last_login_at; sends nothing.'),
+            // The duplicate check finds the census item is Gwen's other gift: it writes a guests-only
+            // match and sends nothing to anyone.
+            'job:App\Jobs\CheckItemAgainstGifts' => OwnerSurface::probe(fn (F $f) => OwnerInbox::capture($f, function () use ($f): void {
+                FakeModel::answers([['gift_id' => $f->gift->id, 'reason' => F::GIFT_SENTINEL.' is this item']]);
+                app(UpdateItem::class)->handle($f->owner, $f->partialItem, ['notes' => 'Any colour']);
+            })),
             'job:App\Jobs\DeliverPush' => OwnerSurface::exempt('Delivers one payload, already built and audience-checked by a push:* surface probed here, to one device.'),
         ];
     }

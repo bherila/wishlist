@@ -8,8 +8,13 @@
 import { fetchWrapper } from '@/fetchWrapper';
 
 import type {
+  AiKeyInput,
+  AiKeyStatus,
   Context,
   Envelope,
+  Gift,
+  GiftInput,
+  GiftMatch,
   GuestItem,
   InviteInput,
   InviteResult,
@@ -39,6 +44,11 @@ export const paths = {
   item: (item: Ulid) => `${BASE}/items/${seg(item)}`,
   itemsReorder: (list: Ulid) => `${BASE}/lists/${seg(list)}/items/reorder`,
   claim: (item: Ulid) => `${BASE}/items/${seg(item)}/claim`,
+  gifts: (list: Ulid) => `${BASE}/lists/${seg(list)}/gifts`,
+  aiKey: () => `${BASE}/me/ai-key`,
+  gift: (gift: Ulid) => `${BASE}/gifts/${seg(gift)}`,
+  giftLink: (gift: Ulid) => `${BASE}/gifts/${seg(gift)}/link`,
+  matchDismiss: (match: Ulid) => `${BASE}/gift-matches/${seg(match)}/dismiss`,
   messages: (item: Ulid) => `${BASE}/items/${seg(item)}/messages`,
   follow: (item: Ulid) => `${BASE}/items/${seg(item)}/follow`,
   members: (list: Ulid) => `${BASE}/lists/${seg(list)}/members`,
@@ -95,6 +105,22 @@ export const api = {
 
   /** `claims.claim` (guest only) */
   claim: (item: Ulid, quantity = 1) => post<GuestItem>(paths.claim(item), { quantity }),
+  /** `claims.update` (guest only): mark the viewer's claim done, or not. */
+  setClaimDone: (item: Ulid, done: boolean) => put<GuestItem>(paths.claim(item), { done }),
+  /** `ai_key.get`: whether you set your own model key for the duplicate check. */
+  getAiKey: () => get<AiKeyStatus>(paths.aiKey()),
+  /** `ai_key.update`: set your own model key. */
+  setAiKey: (input: AiKeyInput) => put<AiKeyStatus>(paths.aiKey(), input),
+  /** `ai_key.delete`: forget it. */
+  deleteAiKey: () => del<AiKeyStatus>(paths.aiKey()),
+  /** `gifts.create` (guest only): something got for the owner that is not on the list. */
+  addGift: (list: Ulid, input: GiftInput) => post<Gift>(paths.gifts(list), input),
+  /** `gifts.delete` (guest only, the giver). */
+  removeGift: (gift: Ulid) => del<unknown>(paths.gift(gift)),
+  /** `gifts.link` (the giver): the item is the gift they got; it becomes their done claim. */
+  linkGift: (gift: Ulid, item: Ulid) => post<GuestItem>(paths.giftLink(gift), { item }),
+  /** `gifts.matches.dismiss` (the giver): the item is not their gift. */
+  dismissMatch: (match: Ulid) => post<GiftMatch>(paths.matchDismiss(match)),
   /** `claims.release` (guest only): "Put it back". */
   release: (item: Ulid) => del<GuestItem>(paths.claim(item)),
 

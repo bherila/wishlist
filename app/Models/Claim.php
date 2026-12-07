@@ -9,12 +9,14 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
 
 /**
- * Write claims only through App\Domain\Lists\Actions\ClaimItem (row-locked, never over-claimed).
+ * Write claims only through App\Domain\Lists\Actions\ClaimItem (row-locked, never over-claimed)
+ * and MarkClaimDone.
  *
  * @property int $id
  * @property string $item_id
  * @property int $user_id
  * @property int $quantity
+ * @property Carbon|null $done_at
  * @property Carbon $created_at
  * @property-read Item $item
  * @property-read User $user
@@ -26,11 +28,11 @@ class Claim extends Model
 
     public const UPDATED_AT = null;
 
-    protected $fillable = ['item_id', 'user_id', 'quantity'];
+    protected $fillable = ['item_id', 'user_id', 'quantity', 'done_at'];
 
     protected function casts(): array
     {
-        return ['quantity' => 'integer'];
+        return ['quantity' => 'integer', 'done_at' => 'datetime'];
     }
 
     /** @return BelongsTo<Item, $this> */

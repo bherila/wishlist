@@ -2,8 +2,11 @@
 
 namespace App\Domain\Lists\Projections;
 
+use App\Domain\Lists\ListViewer;
 use App\Domain\Lists\MessageAudience;
 use App\Models\Claim;
+use App\Models\Gift;
+use App\Models\GiftMatch;
 use App\Models\Item;
 use App\Models\ItemFollower;
 use App\Models\User;
@@ -13,7 +16,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * The guest projection: everything the owner projection has, plus claims (with claimer names),
- * availability, guests-audience messages and the viewer's follow state.
+ * availability, the other gifts guests recorded, guests-audience messages and the viewer's
+ * follow state.
  */
 final class GuestProjection extends OwnerProjection
 {
@@ -27,7 +31,63 @@ final class GuestProjection extends OwnerProjection
 
     public function list(): array
     {
-        return parent::list() + $this->unitCounts();
+        return parent::list() + $this->unitCounts() + ['gifts' => $this->gifts(), 'gift_matches' => $this->matches()];
+    }
+
+    /**
+     * The other gifts guests recorded for this list's owner (not on the list), oldest first.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    private function gifts(): array
+    {
+        return Gift::query()->with('user')->where('list_id', $this->viewer->list->id)->orderBy('created_at')->orderBy('id')->get()
+            ->map(fn (Gift $gift): array => self::giftFor($this->viewer, $gift))->values()->all();
+    }
+
+    /**
+     * Matches waiting for their giver: an item on the list that may be someone's other gift.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    private function matches(): array
+    {
+        return GiftMatch::query()->pending()
+            ->whereHas('gift', fn ($gifts) => $gifts->where('list_id', $this->viewer->list->id))
+            ->orderBy('created_at')->orderBy('id')->get()
+            ->map(fn (GiftMatch $match): array => self::matchFor($match))->values()->all();
+    }
+
+    /** @return array<string, mixed> */
+    public static function matchFor(GiftMatch $match): array
+    {
+        return [
+            'id' => $match->id,
+            'gift_id' => $match->gift_id,
+            'item_id' => $match->item_id,
+            'source' => $match->source->value,
+            'reason' => $match->reason,
+            'dismissed' => $match->dismissed_at !== null,
+            'created_at' => $match->created_at->toJSON(),
+        ];
+    }
+
+    /**
+     * One gift as a guest of its list sees it. Callers have already established that the viewer
+     * is a guest; an owner never reaches this.
+     *
+     * @return array<string, mixed>
+     */
+    public static function giftFor(ListViewer $viewer, Gift $gift): array
+    {
+        return [
+            'id' => $gift->id,
+            'name' => $gift->name,
+            'notes' => $gift->notes,
+            'user' => ['id' => $gift->user_id, 'name' => $gift->user->name],
+            'mine' => $gift->user_id === $viewer->user->id,
+            'created_at' => $gift->created_at->toJSON(),
+        ];
     }
 
     protected function listExtras(): array
@@ -111,10 +171,12 @@ final class GuestProjection extends OwnerProjection
             'claimed_quantity' => $claimed,
             'available' => max(0, $item->quantity - $claimed),
             'my_claim_quantity' => $myClaim->quantity ?? 0,
+            'my_claim_done' => $myClaim?->done_at !== null,
             'claims' => $claims->map(fn (Claim $claim): array => [
                 'user' => ['id' => $claim->user_id, 'name' => $claim->user->name],
                 'quantity' => $claim->quantity,
                 'mine' => $claim->user_id === $this->viewer->user->id,
+                'done' => $claim->done_at !== null,
                 'created_at' => $claim->created_at->toJSON(),
             ])->values()->all(),
             'message_count' => $this->countMessages($item, MessageAudience::Guests) + $this->countMessages($item, MessageAudience::Everyone),

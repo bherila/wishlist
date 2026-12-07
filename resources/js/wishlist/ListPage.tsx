@@ -34,7 +34,10 @@ export function ListPage({ listId, me }: ListPageProps) {
     if (isOwner) api.listMembers(listId).then(setMembers, () => setMembers([]));
   }, [isOwner, listId, inviteOpen]);
 
-  const claimClient = useMemo(() => ({ claim: api.claim, release: api.release }), []);
+  const claimClient = useMemo(
+    () => ({ claim: api.claim, release: api.release, setClaimDone: api.setClaimDone, addGift: api.addGift, removeGift: api.removeGift, linkGift: api.linkGift, dismissMatch: api.dismissMatch }),
+    [],
+  );
   const inviteClient = useMemo<InviteClient>(
     () => ({
       suggest: (q) => api.suggestInvites(listId, q),

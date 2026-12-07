@@ -6,13 +6,19 @@ namespace App\Api\V1\Mcp;
 
 use App\Api\V1\Auth\ApiPrincipal;
 use App\Api\V1\Scopes;
+use App\Domain\Lists\DuplicateCheck\DuplicateCheckMailboxAccess;
 use App\Models\User;
+use Bherila\GenAiLaravel\Contracts\MailboxAccessResolver;
+use Bherila\GenAiLaravel\Mcp\ExecutionContext;
+use Bherila\GenAiLaravel\Mcp\GenAiMcpToolCatalog;
+use Bherila\GenAiLaravel\Mcp\Tools\GenAiMcpTools;
 use Bherila\McpLaravelBridge\Capabilities\Availability;
 use Bherila\McpLaravelBridge\Capabilities\AvailabilityReport;
 use Bherila\McpLaravelBridge\Capabilities\Operation;
 use Bherila\McpLaravelBridge\Capabilities\OperationRegistry;
 use Bherila\McpLaravelBridge\Capabilities\OperationToolFactory;
 use Bherila\McpLaravelBridge\Mcp\CredentialSessionNamespace;
+use Bherila\McpLaravelBridge\Mcp\ReflectedInputSchemaFactory;
 use Bherila\McpLaravelBridge\Mcp\ToolWithSecuritySchemes;
 use Bherila\McpLaravelBridge\Mcp\ValidatedCallToolHandler;
 use Illuminate\Contracts\Cache\Repository as CacheRepository;
@@ -58,11 +64,16 @@ The people who own a list never learn what was claimed or what guests said in
 messages to a list's owner.
 MARKDOWN;
 
+    private const string MAILBOX_INSTRUCTIONS = 'In Wishlist the GenAI mailbox holds duplicate checks: whether an item a list\'s owner added is one of the other gifts this person already got. Each answer becomes a gift match they confirm or dismiss on the list.';
+
     public function __construct(
         private readonly OperationRegistry $operations,
         private readonly Availability $availability,
         private readonly OperationInvoker $invoker,
         private readonly CacheRepository $cache,
+        private readonly GenAiMcpToolCatalog $mailboxCatalog,
+        private readonly GenAiMcpTools $mailboxTools,
+        private readonly MailboxAccessResolver $mailboxAccess,
     ) {}
 
     public static function principal(Request $request): ApiPrincipal
@@ -104,12 +115,16 @@ MARKDOWN;
         );
         $listed[CodeMode::SEARCH] = self::SERVER_VERSION;
         $listed[CodeMode::CALL] = self::SERVER_VERSION;
+        $mailbox = $this->registerMailbox($request, $registry);
+        foreach ($mailbox as $name) {
+            $listed[$name] = self::SERVER_VERSION;
+        }
 
         return Server::builder()
             ->setServerInfo(name: self::SERVER_NAME, version: self::SERVER_VERSION, title: self::SERVER_NAME)
             ->setInstructions(self::INSTRUCTIONS.(array_any($report->available, static fn (Operation $operation): bool => str_starts_with($operation->id, 'admin.'))
                 ? "\n\nAdministrative owner setup is available. Find the intended owner with admin_users_search, confirm the returned owner and list with the person, then use the admin tools to create or edit their wishlist and items, and admin.members.list (through call_operation) / admin_members_invite / admin_members_update to see who is on it, invite people (as guests, or role owner for co-owners) and change a member's role, all as its owner. These tools act for the named owner, return only the owner view, and audit the actual administrator. They do not expose claims or family-only messages.\n"
-                : ''))
+                : '').($mailbox !== [] ? "\n\n".self::MAILBOX_INSTRUCTIONS.' '.$this->mailboxCatalog->instructions()."\n" : ''))
             ->setCapabilities(new ServerCapabilities(
                 tools: true,
                 toolsListChanged: false,
@@ -139,6 +154,48 @@ MARKDOWN;
             ))
             ->setLazyLoading(false)
             ->build();
+    }
+
+    /**
+     * The GenAI mailbox tools, for a connection that can record gifts: duplicate checks waiting
+     * for the person's own AI client (config/duplicate_check.php). Their mailbox context is
+     * resolved here, for the tools to find on the request.
+     *
+     * @return list<string> the tool names registered
+     */
+    private function registerMailbox(Request $request, Registry $registry): array
+    {
+        if (! (bool) config('genai.mcp.enabled', false) || ! (bool) config('duplicate_check.mailbox', false)) {
+            return [];
+        }
+        $context = $this->mailboxAccess->resolve($request);
+        if (! $context instanceof ExecutionContext) {
+            return [];
+        }
+        $request->attributes->set(ExecutionContext::class, $context);
+
+        $names = [];
+        $schemas = new ReflectedInputSchemaFactory;
+        foreach ($this->mailboxCatalog->definitions($this->mailboxTools) as $definition) {
+            $registry->registerTool(new ToolWithSecuritySchemes(
+                securitySchemes: [['type' => 'oauth2', 'scopes' => [Scopes::MCP_USE, DuplicateCheckMailboxAccess::SCOPE]]],
+                name: $definition->name,
+                title: $definition->title,
+                inputSchema: $schemas->for($definition->handler),
+                description: $definition->description,
+                annotations: new ToolAnnotations(
+                    title: $definition->title,
+                    readOnlyHint: $definition->readOnly,
+                    destructiveHint: $definition->destructive,
+                    idempotentHint: $definition->idempotent,
+                    openWorldHint: false,
+                ),
+                outputSchema: $this->mailboxCatalog->outputSchema($definition->name),
+            ), $definition->handler);
+            $names[] = $definition->name;
+        }
+
+        return $names;
     }
 
     /**

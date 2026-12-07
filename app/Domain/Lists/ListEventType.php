@@ -9,6 +9,14 @@ enum ListEventType: string
     case Claimed = 'claimed';
     case ClaimChanged = 'claim_changed';
     case Released = 'released';
+    case ClaimDone = 'claim_done';
+    case ClaimUndone = 'claim_undone';
+    case GiftAdded = 'gift_added';
+    case GiftEdited = 'gift_edited';
+    case GiftRemoved = 'gift_removed';
+    case GiftMatchProposed = 'gift_match_proposed';
+    case GiftMatchDismissed = 'gift_match_dismissed';
+    case GiftLinked = 'gift_linked';
     case ItemEdited = 'item_edited';
     case ItemDeleted = 'item_deleted';
     case MemberInvited = 'member_invited';
