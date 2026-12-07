@@ -117,6 +117,10 @@ final class CodeExecutionTest extends TestCase
         $this->tool(CodeMode::EXECUTE, ['code' => 'console.log("started"); while (true) {}'])
             ->assertJsonPath('result.isError', true)
             ->assertJsonPath('result.content.0.text', "The code ran past its time limit.\n\nconsole output:\nstarted");
+        // Empty lines count too: 20 KB of console output is at most 5,000 entries.
+        $this->tool(CodeMode::EXECUTE, ['code' => 'for (let i = 0; i < 20000; i++) console.log(); return 1;'])
+            ->assertJsonPath('result.structuredContent.logs_truncated', true)
+            ->assertJsonCount(5_000, 'result.structuredContent.logs');
         $this->tool(CodeMode::EXECUTE, ['code' => 'const a = []; for (;;) a.push(new Array(100000).fill(1));'])
             ->assertJsonPath('result.content.0.text', 'InternalError: out of memory');
         $this->tool(CodeMode::EXECUTE, ['code' => 'for (let i = 0; i < 5; i++) await api.context_get({});'])

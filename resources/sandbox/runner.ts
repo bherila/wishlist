@@ -152,7 +152,9 @@ async function main(): Promise<void> {
   const logFn = vm.newFunction('__log', (lineHandle) => {
     const line = vm.getString(lineHandle);
     if (logsTruncated) return;
-    const size = Buffer.byteLength(line, 'utf8');
+    // Each entry also pays for its quotes and comma, so a loop of empty console.log() calls is
+    // bounded too (at most max_log_bytes / 4 entries).
+    const size = Buffer.byteLength(line, 'utf8') + 4;
     if (logBytes + size > job.limits.max_log_bytes) {
       logsTruncated = true;
       return;
