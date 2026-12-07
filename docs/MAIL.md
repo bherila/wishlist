@@ -56,7 +56,9 @@ take plain data (`App\Mail\Data\*`), never models, and both queue.
   guests do.
 - **Threading.** Each message has `Message-ID: <m.<message id>@<domain>>`, and
   `In-Reply-To`/`References` name a stable root per (item, audience), so the two lanes
-  of one item stay separate conversations in every client.
+  of one item stay separate conversations in every client. `<domain>` is
+  `MAIL_MESSAGE_ID_DOMAIN` when set, else the reply domain: pin it before moving the reply
+  domain, or every thread root changes and conversations split ("Moving the reply domain").
 - **Marked automatic.** `Auto-Submitted: auto-generated` and
   `X-Auto-Response-Suppress: All`, so out-of-office replies are not sent back.
 - **One-click unsubscribe.** `List-Unsubscribe: <url>` and
@@ -89,7 +91,10 @@ People answer a thread email by replying to it. The pieces live in
    recipient (`revokeForRecipient()`: call it when a member is removed) or per subject
    (`revokeForSubject()`: when an item is deleted). Never put a record id or an
    address in the token.
-2. **A source** (`Contracts\InboundMailSource`) delivers raw messages. The IMAP driver
+2. **A source** (`Contracts\InboundMailSource`) delivers raw messages.
+   `MAIL_INBOUND_SOURCE` picks it: `imap` (the default), `brevo` ("Brevo inbound
+   parsing", below), or `null`; `MAIL_INBOUND_DRIVER` is still read as an older spelling.
+   The IMAP driver
    (`Sources\ImapSource`, pure PHP `webklex/php-imap`) reads unseen mail from
    `MAIL_INBOUND_IMAP_MAILBOX` (`MAIL_INBOUND_IMAP_FOLDER` is accepted too) without
    marking it, and after the pipeline has recorded a message moves it to
@@ -98,7 +103,8 @@ People answer a thread email by replying to it. The pieces live in
    root mail domain, with everything else discarded upstream. When `MAIL_FROM_ADDRESS` is
    a no-reply address, the per-recipient Reply-To is the only way to answer, so thread
    mail never goes out without one in production.
-   `inbound-mail:poll` runs every minute from the scheduler with `withoutOverlapping`.
+   `inbound-mail:poll` runs every minute from the scheduler with `withoutOverlapping`; for
+   a push source (`Contracts\PushInboundSource`, Brevo) it does nothing.
 3. **The pipeline** (`InboundPipeline`), in order:
    1. dedupe on (source, source id) and on Message-ID, recording the message in
       `inbound_emails` with the raw message. A row still `processing` after five minutes
@@ -111,12 +117,16 @@ People answer a thread email by replying to it. The pieces live in
       `Return-Path`, `multipart/report`, mailer-daemon senders);
    3. resolve the token from To, Cc and the delivery headers;
    4. check the sender (`SenderCheck`): `From` must be the token's recipient after
-      normalising, and, when `MAIL_INBOUND_TRUSTED_AUTHSERV_ID` is set, the mailbox
-      host's own `Authentication-Results` must say `dmarc=pass`. Otherwise the message is
+      normalising, and, when a trusted authserv-id is configured, the receiving host's own
+      `Authentication-Results` must say `dmarc=pass`. The id is per source:
+      `MAIL_INBOUND_TRUSTED_AUTHSERV_ID` is the mailbox host's, for IMAP;
+      `MAIL_INBOUND_BREVO_TRUSTED_AUTHSERV_ID` is Brevo's, and the mailbox host's never
+      applies to Brevo mail. Once either is set every source must pass, so a source with
+      no trusted id of its own holds every reply. Otherwise the message is
       **held**, and `Contracts\HeldReplyNotifier` tells the bound address (never the
       `From` address); the recipient's confirmation calls `releaseHeld()`, which claims the
       row with one conditional UPDATE (held → processing), so two confirmations post once. Set
-      `MAIL_INBOUND_TRUSTED_AUTHSERV_ID` only for a host that strips or overrides incoming
+      a trusted authserv-id only for a host that strips or overrides incoming
       `Authentication-Results` claiming its id (SECURITY.md, "Inbound mail");
    5. extract the reply (`ReplyTextExtractor`): text/plain first, then HTML converted to
       text, cut at the quoted history and signature the common clients write (Gmail and
@@ -131,6 +141,117 @@ People answer a thread email by replying to it. The pieces live in
 5. **Retention.** `inbound-mail:prune` (daily) drops raw messages after
    `MAIL_INBOUND_RAW_RETENTION_DAYS` (30; a held message expires with its raw copy),
    dedupe rows after `MAIL_INBOUND_ROW_RETENTION_DAYS` (180), and dead tokens after that.
+
+### Brevo inbound parsing
+
+Brevo receives mail for a reply subdomain and POSTs each message to the application as
+JSON ([inbound parsing](https://developers.brevo.com/docs/inbound-parse-webhooks)).
+`POST /api/inbound-mail/brevo` (`BrevoInboundWebhookController`) takes it:
+
+1. `throttle:inbound-mail-brevo` (60 a minute per address), then
+   `VerifyBrevoInboundToken`, before the body is read: `404` while
+   `MAIL_INBOUND_BREVO_TOKEN` is unset, `401` unless the request carries it as
+   `Authorization: Bearer <token>` or `?token=<token>` (constant-time compare), `413` over
+   `MAIL_INBOUND_BREVO_MAX_REQUEST_BYTES` (12 MiB). Brevo signs nothing, so the token is the
+   only credential.
+2. `BrevoInboundRequest` bounds the payload: at most 50 `items`, each field typed and
+   sized. A malformed payload answers `422`.
+3. Each item not addressed to an `r-<token>` address on an accepted reply domain (To, Cc
+   or Brevo's RCPT TO `Recipients`) is **ignored and not recorded**. A Brevo webhook is
+   account-wide, so other applications' inbound mail on the same account can arrive here.
+4. `Brevo\BrevoInboundItem` rebuilds an RFC 5322 message. Brevo sends parsed fields, not
+   the raw message, and documents no endpoint that returns it
+   (`GET /v3/inbound/events/{uuid}` is delivery metadata only). Payload fields used:
+   `Uuid`, `MessageId`, `InReplyTo`, `From`, `To`, `Cc`, `ReplyTo`, `Recipients`,
+   `SentAtDate`, `Subject`, `RawTextBody`, `RawHtmlBody`, `ExtractedMarkdownMessage` (only
+   when both bodies are missing) and `Headers`. `Attachments`, `SpamScore` and
+   `ExtractedMarkdownSignature` are not used.
+5. The pipeline runs synchronously, with source `brevo` and source id `uuid:<Brevo's
+   recipient UUID>` (else a digest of the Message-ID), so a retried delivery is a
+   duplicate on either key.
+
+**Answers and retries.** Brevo's
+[retry mechanism](https://developers.brevo.com/docs/retry-mechanism) resends a webhook
+10 minutes, 1, 2 and 8 hours after the first attempt, but only when the answer is `429` or
+none: any other `4xx` and every `5xx` discard it. So every recorded outcome, a duplicate
+included, answers `200` with a summary (`{"statuses": {...}, "ignored": n, "failed": 0}`),
+and a failure before the pipeline could record a message (the database is unavailable)
+answers `429` with `Retry-After: 600`. A message still failing after the last retry is
+lost; Brevo's `GET /v3/inbound/events` lists what it received (30-day window) and each
+event's `webhookFailed`/`webhookDelivered` log.
+
+**Setting it up.** None of this is done by a deploy; the operator does it once.
+
+1. Pick a receiving subdomain that is not the sending domain (Brevo requires that), for
+   example `reply.example.test`, and give it two MX records:
+   `10 inbound1.sendinblue.com.` and `20 inbound2.sendinblue.com.` Nothing else should
+   receive mail there.
+2. Add and verify the domain in Brevo (the inbound guide requires a verified domain).
+3. Generate the token (`openssl rand -hex 32`) and set `MAIL_INBOUND_BREVO_TOKEN` in the
+   application's environment. Until it is set the endpoint is a `404`.
+4. Create the webhook (`POST https://api.brevo.com/v3/webhooks`,
+   [reference](https://developers.brevo.com/reference/create-webhook)), with an API key
+   for the Brevo account:
+
+   ```bash
+   curl -sS -X POST https://api.brevo.com/v3/webhooks \
+     -H "api-key: $BREVO_ACCOUNT_API_KEY" -H 'content-type: application/json' \
+     -d '{
+       "type": "inbound",
+       "events": ["inboundEmailProcessed"],
+       "url": "https://app.example.test/api/inbound-mail/brevo",
+       "domain": "reply.example.test",
+       "description": "Wishlist reply-by-email",
+       "headers": [{"key": "Authorization", "value": "Bearer <MAIL_INBOUND_BREVO_TOKEN>"}]
+     }'
+   ```
+
+   The reference documents `headers` as custom headers sent with the webhook; it does not
+   say the inbound type honours them. If the first test reply shows `webhookFailed` and
+   the application logged a `401`, delete the webhook and create it again with
+   `"url": "https://app.example.test/api/inbound-mail/brevo?token=<token>"` and no
+   `headers`. The query string ends up in access logs, so prefer the header. Brevo's `auth`
+   object (`type`, `token`) has no documented semantics; do not rely on it.
+5. Follow "Moving the reply domain" below, then reply to a thread email and check that the
+   newest `inbound_emails` row has source `brevo` and status `posted`.
+6. Decide the sender check (SECURITY.md, "Inbound mail"). Brevo documents no SPF, DKIM or
+   DMARC result fields, only the message's own `Headers`. If `MAIL_INBOUND_TRUSTED_AUTHSERV_ID`
+   is set for the mailbox host, every Brevo reply is held until either
+   `MAIL_INBOUND_BREVO_TRUSTED_AUTHSERV_ID` is set (only after the forged-header test in
+   SECURITY.md shows Brevo adds and protects its own `Authentication-Results`) or the
+   mailbox host's id is removed, accepting the `From` match alone.
+
+**Limits.** The stored raw message is a reconstruction, not what the sender's server sent:
+headers as Brevo reported them (without the original MIME structure), the text and HTML
+bodies re-encoded, no attachments. Only reply text is posted (5,000 characters, like any
+reply), so attachments are dropped as they are for IMAP. A request over the size limit is
+refused and Brevo discards it; a rebuilt message over `MAIL_INBOUND_MAX_RAW_BYTES` is recorded
+and dropped. Brevo does not document its request timeout or whether `batched` applies to
+inbound webhooks.
+
+### Moving the reply domain
+
+A reply token is stored as its hash with no domain, so an address issued on an old reply
+domain keeps naming its lane wherever the mail is delivered. `MAIL_REPLY_LEGACY_DOMAINS`
+(comma-separated) lists old domains whose addresses still resolve; new addresses are issued
+only on `MAIL_REPLY_DOMAIN`. To move from a mailbox polled by IMAP on `example.test` to Brevo
+on `reply.example.test`:
+
+1. Set up Brevo (above, steps 1 to 4). The webhook answers whenever its token is set,
+   whatever `MAIL_INBOUND_SOURCE` says.
+2. In one deploy: `MAIL_REPLY_DOMAIN=reply.example.test`,
+   `MAIL_REPLY_LEGACY_DOMAINS=example.test`, `MAIL_MESSAGE_ID_DOMAIN=example.test` (the old
+   reply domain, so thread roots do not change), and keep `MAIL_INBOUND_SOURCE=imap` with the
+   mailbox settings. New thread mail carries `@reply.example.test` addresses and replies to
+   it arrive through Brevo; replies to older mail still reach the mailbox and the poll.
+3. When the mailbox has stopped receiving replies (no new `inbound_emails` rows with source
+   `imap` for a few weeks; every old token expires after `MAIL_REPLY_TOKEN_TTL_DAYS`, 180 by
+   default), set `MAIL_INBOUND_SOURCE=brevo` (the poll becomes a no-op), clear
+   `MAIL_REPLY_LEGACY_DOMAINS` and retire the mailbox's `r-*` catch-all. Keep
+   `MAIL_MESSAGE_ID_DOMAIN`: changing it splits every thread again.
+
+To roll back, swap the two domains (`MAIL_REPLY_DOMAIN` back to the old one, the new one in
+`MAIL_REPLY_LEGACY_DOMAINS`) and keep the webhook token until Brevo stops delivering.
 
 ### Binding the domain
 
@@ -181,14 +302,16 @@ forces `everyone` for an owner, exactly as it does for the web.
 
 ### Other inbound sources
 
-`Sources\BrevoInboundSource` and `Sources\SesInboundSource` are stubs that implement the
-interface and throw. Both providers push rather than wait to be polled, so a real driver
-is a webhook route plus the same pipeline:
+`Sources\SesInboundSource` is a stub that implements the interface and throws. SES pushes
+rather than waits to be polled, so a real driver is a webhook route plus the same pipeline,
+built like the Brevo one:
 
-1. Verify the provider's signature (or a secret in the URL compared in constant time)
-   before reading anything, bound the body size, and answer quickly.
-2. Build an `InboundMessage` from the raw MIME (Brevo's raw message, or for SES the S3
-   object the receipt rule wrote), with the provider's message id as the source id.
-3. Queue `InboundPipeline::process()`. Dedupe makes the provider's retries harmless.
-4. Give the route its own limiter, and add it to the throttle census allowlist only if
-   the sender retries on 429.
+1. Verify the provider's signature (or a shared secret compared in constant time) before
+   reading anything, and bound the body size.
+2. Build an `InboundMessage` from the raw MIME (for SES, the S3 object the receipt rule
+   wrote), with the provider's message id as the source id.
+3. Run `InboundPipeline::process()`, and answer with whatever status makes the provider
+   retry when it throws. Dedupe makes the retries harmless.
+4. Mark the source `Contracts\PushInboundSource` so the poll skips it, give its
+   `Authentication-Results` trust its own entry in `SenderCheck`, and give the route its
+   own limiter.
