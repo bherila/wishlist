@@ -13,6 +13,7 @@ use App\Api\V1\Handlers\MemberHandler;
 use App\Api\V1\Handlers\MessageHandler;
 use App\Api\V1\Handlers\NotificationHandler;
 use App\Domain\Lists\Projections\ListProjection;
+use App\Domain\Lists\Validation\ItemRules;
 use App\Support\ProviderAdministration;
 use Bherila\McpLaravelBridge\Capabilities\Effect;
 use Bherila\McpLaravelBridge\Capabilities\McpBinding;
@@ -113,6 +114,7 @@ final class Operations
             'price_estimate_cents' => Schema::integer('Estimated price in minor units.', nullable: true),
             'currency' => Schema::string(3, 'ISO 4217 code; defaults to USD.', min: 3),
             'notes' => Schema::string(5000, nullable: true),
+            'specs' => ['anyOf' => [self::specsSchema(), ['type' => 'null']], 'description' => 'Structured details such as Size or Colour, in display order. Replaces every detail; send [] or null to clear them.'],
             'quantity' => Schema::integer('How many are wanted, for example 8 place settings.', 1, 1000),
         ];
         $empty = Schema::object([]);
@@ -403,6 +405,7 @@ final class Operations
             'price_estimate_cents' => Schema::integer(nullable: true),
             'currency' => Schema::string(3),
             'notes' => Schema::string(5000, nullable: true),
+            'specs' => self::specsSchema(),
             'quantity' => Schema::integer(min: 1),
             'position' => Schema::integer(),
             'created_at' => Schema::dateTime(),
@@ -419,7 +422,20 @@ final class Operations
             'following' => Schema::boolean('Guests only: you get its new messages.'),
             'my_claim_quantity' => Schema::integer('Guests only: how many you claimed.'),
             'message_count' => Schema::integer('Guests only: messages in both audiences.'),
-        ], ['id', 'list_id', 'name', 'url', 'price_estimate_cents', 'currency', 'notes', 'quantity', 'position', 'question_count']);
+        ], ['id', 'list_id', 'name', 'url', 'price_estimate_cents', 'currency', 'notes', 'specs', 'quantity', 'position', 'question_count']);
+    }
+
+    /**
+     * An item's details: ordered {name, value} pairs such as Size: M, Colour: navy.
+     *
+     * @return array<string, mixed>
+     */
+    private static function specsSchema(): array
+    {
+        return Schema::list(Schema::object([
+            'name' => Schema::string(ItemRules::SPEC_NAME_MAX, 'What the detail is, for example Size, Colour, Brand or Model. Unique per item, ignoring case.', min: 1),
+            'value' => Schema::string(ItemRules::SPEC_VALUE_MAX, 'For example M, navy, or "10.5 wide".', min: 1),
+        ], ['name', 'value']), ItemRules::MAX_SPECS);
     }
 
     /** @return array<string, mixed> */

@@ -11,6 +11,7 @@ use App\Domain\Lists\Mail\ListFollowerDirectory;
 use App\Domain\Lists\Mail\ListReplyParticipants;
 use App\Domain\Lists\Mail\ListThreads;
 use App\Domain\Lists\Mail\PostEmailedReply;
+use App\Domain\Lists\Mail\ThreadMessages;
 use App\Domain\Lists\MessageAudience;
 use App\Domain\Lists\MessageSource;
 use App\Mail\HeldReplyMail;
@@ -46,6 +47,15 @@ final class MailAdaptersTest extends WiringTestCase
         $this->assertInstanceOf(ListReplyParticipants::class, app(ReplyParticipants::class));
         $this->assertInstanceOf(EmailHeldReplyNotifier::class, app(HeldReplyNotifier::class));
         $this->assertInstanceOf(ListFollowerDirectory::class, app(FollowerDirectory::class));
+    }
+
+    public function test_the_thread_mail_detail_line_lists_the_items_details_then_its_price(): void
+    {
+        $message = ItemMessage::query()->create(['item_id' => $this->item->id, 'author_id' => $this->guest->id, 'audience' => MessageAudience::Guests, 'body' => 'Which colour?', 'source' => MessageSource::Web]);
+        $this->assertSame('about $45', app(ThreadMessages::class)->data($message)->itemDetail);
+
+        $this->item->update(['specs' => [['name' => 'Size', 'value' => '5.5 qt'], ['name' => 'Colour', 'value' => 'Cerise']]]);
+        $this->assertSame('Size: 5.5 qt · Colour: Cerise · about $45', app(ThreadMessages::class)->data($message->refresh())->itemDetail);
     }
 
     public function test_a_guest_reply_posts_in_the_token_audience_through_post_message(): void

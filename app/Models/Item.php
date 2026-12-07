@@ -22,6 +22,7 @@ use Illuminate\Support\Carbon;
  * @property int|null $price_estimate_cents
  * @property string $currency
  * @property string|null $notes
+ * @property list<array{name: string, value: string}>|null $specs
  * @property int $quantity
  * @property int $position
  * @property Carbon $created_at
@@ -37,7 +38,7 @@ class Item extends Model
     use HasUlids;
     use SoftDeletes;
 
-    protected $fillable = ['name', 'url', 'price_estimate_cents', 'currency', 'notes', 'quantity', 'position'];
+    protected $fillable = ['name', 'url', 'price_estimate_cents', 'currency', 'notes', 'specs', 'quantity', 'position'];
 
     protected $attributes = [
         'currency' => 'USD',
@@ -49,6 +50,7 @@ class Item extends Model
     {
         return [
             'price_estimate_cents' => 'integer',
+            'specs' => 'array',
             'quantity' => 'integer',
             'position' => 'integer',
         ];

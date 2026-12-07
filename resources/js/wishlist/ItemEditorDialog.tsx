@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
 import { parsePriceToCents } from './format';
+import { type SpecRow, SpecsEditor, specsFromRows, toSpecRows } from './ItemSpecs';
 import { errorText, Field, fieldClass, SheetDialog, textareaClass } from './Sheet';
 
 interface ItemEditorDialogProps {
@@ -23,6 +24,7 @@ export function ItemEditorDialog({ open, onOpenChange, listTitle, item, onSave, 
   const [url, setUrl] = useState('');
   const [price, setPrice] = useState('');
   const [notes, setNotes] = useState('');
+  const [specRows, setSpecRows] = useState<SpecRow[]>([]);
   const [quantity, setQuantity] = useState('1');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -33,6 +35,7 @@ export function ItemEditorDialog({ open, onOpenChange, listTitle, item, onSave, 
     setUrl(item?.url ?? '');
     setPrice(item?.price_estimate_cents != null ? String(item.price_estimate_cents / 100) : '');
     setNotes(item?.notes ?? '');
+    setSpecRows(toSpecRows(item?.specs));
     setQuantity(String(item?.quantity ?? 1));
     setError(null);
   }, [open, item]);
@@ -45,9 +48,11 @@ export function ItemEditorDialog({ open, onOpenChange, listTitle, item, onSave, 
     if (cents === undefined) return setError('Enter the price as a number, like 420 or 19.99.');
     if (!Number.isFinite(qty) || qty < 1) return setError('Quantity must be 1 or more.');
     if (url.trim() !== '' && !/^https?:\/\//i.test(url.trim())) return setError('Links start with https://');
+    const specs = specsFromRows(specRows);
+    if (typeof specs === 'string') return setError(specs);
     setSaving(true);
     try {
-      await onSave({ name: name.trim(), url: url.trim() || null, price_estimate_cents: cents, notes: notes.trim() || null, quantity: qty });
+      await onSave({ name: name.trim(), url: url.trim() || null, price_estimate_cents: cents, notes: notes.trim() || null, specs, quantity: qty });
       onOpenChange(false);
     } catch (err) {
       setError(errorText(err));
@@ -78,7 +83,8 @@ export function ItemEditorDialog({ open, onOpenChange, listTitle, item, onSave, 
             <Input id='ie-qty' className={fieldClass} type='number' inputMode='numeric' min={1} max={999} value={quantity} onChange={(e) => setQuantity(e.target.value)} />
           </Field>
         </div>
-        <Field id='ie-notes' label='Anything else they should know?' optional hint='Size, colour, model, or "any of these is fine".'>
+        <SpecsEditor rows={specRows} onChange={setSpecRows} />
+        <Field id='ie-notes' label='Anything else they should know?' optional hint='For example "any of these is fine" or where you saw it.'>
           <textarea id='ie-notes' className={textareaClass} rows={4} maxLength={5000} value={notes} onChange={(e) => setNotes(e.target.value)} />
         </Field>
         {error ? (

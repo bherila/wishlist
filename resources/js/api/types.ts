@@ -99,6 +99,12 @@ export interface ListsIndex {
   shared: GuestListSummary[];
 }
 
+/** One structured detail on an item, such as Size: M or Colour: navy. */
+export interface ItemSpec {
+  name: string;
+  value: string;
+}
+
 export interface OwnerItem {
   id: Ulid;
   list_id: Ulid;
@@ -107,6 +113,8 @@ export interface OwnerItem {
   price_estimate_cents: number | null;
   currency: string;
   notes: string | null;
+  /** Structured details in display order; empty when there are none. */
+  specs: ItemSpec[];
   quantity: number;
   position: number;
   /** Count of `everyone`-audience messages: questions to the owner and answers. */
@@ -163,6 +171,8 @@ export interface ItemInput {
   price_estimate_cents?: number | null;
   currency?: string;
   notes?: string | null;
+  /** Replaces every detail; `[]` or null clears them. */
+  specs?: ItemSpec[] | null;
   quantity?: number;
 }
 

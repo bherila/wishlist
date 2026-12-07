@@ -17,6 +17,7 @@ import {
   plural,
   safeHref,
 } from './format';
+import { ItemSpecList } from './ItemSpecs';
 import { LinkedAppCard } from './LinkedAppCard';
 import { OccasionBadge } from './occasions';
 import { claimedUnits, claimStatus, type ItemFilter, matchesFilter } from './projection';
@@ -207,6 +208,7 @@ function GuestItemCard({ item, busy, onClaim, onRelease }: GuestItemCardProps) {
           <h2 className='text-lg font-semibold'>{item.name}</h2>
           {price ? <span className='text-[15px] text-muted-foreground'>{price}</span> : null}
         </div>
+        <ItemSpecList specs={item.specs ?? []} />
         {item.notes ? <p className='m-0 text-[15px] leading-relaxed text-foreground/80'>{item.notes}</p> : null}
 
         {multi ? (

@@ -49,6 +49,52 @@ final class ItemActionsTest extends DomainTestCase
         }
     }
 
+    public function test_an_owner_sets_replaces_and_clears_details(): void
+    {
+        Event::fake([ItemAdded::class]);
+
+        $created = app(CreateItem::class)->handle($this->owner, $this->list, [
+            'name' => 'Rain jacket',
+            'specs' => [['name' => ' Size ', 'value' => ' M '], ['name' => 'Colour', 'value' => 'Navy']],
+        ]);
+        $this->assertSame([['name' => 'Size', 'value' => 'M'], ['name' => 'Colour', 'value' => 'Navy']], $created['specs']);
+
+        $item = Item::query()->findOrFail((string) $created['id']);
+        $updated = app(UpdateItem::class)->handle($this->owner, $item, ['specs' => [['name' => 'Colour', 'value' => 'Olive']]]);
+        $this->assertSame([['name' => 'Colour', 'value' => 'Olive']], $updated['specs']);
+        $this->assertSame(['specs'], ListEvent::query()->where('item_id', $item->id)->latest('id')->firstOrFail()->data['fields'] ?? null);
+
+        $cleared = app(UpdateItem::class)->handle($this->owner, $item->refresh(), ['specs' => []]);
+        $this->assertSame([], $cleared['specs']);
+        $this->assertNull($item->refresh()->specs);
+
+        $plain = app(CreateItem::class)->handle($this->owner, $this->list, ['name' => 'Mugs']);
+        $this->assertSame([], $plain['specs']);
+    }
+
+    public function test_details_are_validated(): void
+    {
+        $spec = fn (string $name, string $value = 'x'): array => ['name' => $name, 'value' => $value];
+        foreach ([
+            'not a list' => ['size' => 'M'],
+            'too many' => array_map(fn (int $i): array => $spec('Detail '.$i), range(1, 13)),
+            'blank name' => [$spec('   ')],
+            'blank value' => [$spec('Size', '  ')],
+            'long name' => [$spec(str_repeat('n', 41))],
+            'long value' => [$spec('Size', str_repeat('v', 201))],
+            'duplicate name' => [$spec('Size'), $spec('size')],
+            'extra key' => [['name' => 'Size', 'value' => 'M', 'price' => 1]],
+            'not an object' => ['Size: M'],
+        ] as $case => $specs) {
+            try {
+                app(CreateItem::class)->handle($this->owner, $this->list, ['name' => 'x', 'specs' => $specs]);
+                $this->fail('Accepted '.$case);
+            } catch (ValidationException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+    }
+
     public function test_a_guest_cannot_add_edit_delete_or_reorder(): void
     {
         $item = Item::factory()->create(['list_id' => $this->list->id]);

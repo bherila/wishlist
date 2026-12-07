@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 
 import { Avatar } from './Avatar';
 import { formatEventDate, formatPrice, linkDomain, plural, safeHref } from './format';
+import { ItemSpecList } from './ItemSpecs';
 import { LinkedAppCard } from './LinkedAppCard';
 import { OccasionBadge } from './occasions';
 import { toOwnerList } from './projection';
@@ -127,6 +128,7 @@ function OwnerItemCard({ item, onEdit, onRemove }: OwnerItemCardProps) {
           {price ? <span className='text-[15px] text-muted-foreground'>{price}</span> : null}
           {item.quantity > 1 ? <span className='text-[15px] text-muted-foreground'>× {item.quantity}</span> : null}
         </div>
+        <ItemSpecList specs={item.specs ?? []} />
         {item.notes ? <p className='m-0 text-[15px] leading-relaxed text-foreground/80'>{item.notes}</p> : null}
         <div className='flex flex-wrap items-center gap-x-4'>
           {href ? (

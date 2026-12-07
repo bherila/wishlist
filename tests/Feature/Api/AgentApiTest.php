@@ -288,6 +288,24 @@ final class AgentApiTest extends TestCase
         $this->assertSame([], $failures, implode("\n", $failures));
     }
 
+    #[Test]
+    public function an_item_carries_its_details_through_rest(): void
+    {
+        $f = CensusFixture::seed();
+        Passport::actingAs($f->owner, ['lists:read', 'lists:write']);
+
+        $created = $this->withToken('test-token')->postJson('/api/v1/lists/'.$f->list->id.'/items', [
+            'name' => 'Rain jacket',
+            'specs' => [['name' => 'Size', 'value' => 'M'], ['name' => 'Colour', 'value' => 'Navy']],
+        ])->assertCreated()->assertJsonPath('data.specs.1', ['name' => 'Colour', 'value' => 'Navy']);
+
+        $this->withToken('test-token')->putJson('/api/v1/items/'.$created->json('data.id'), ['specs' => null])
+            ->assertOk()->assertJsonPath('data.specs', []);
+
+        $this->withToken('test-token')->putJson('/api/v1/items/'.$created->json('data.id'), ['specs' => [['name' => 'Size']]])
+            ->assertUnprocessable();
+    }
+
     /** Operations a guest is refused: they are the owners'. */
     private const array GUEST_REFUSED = [
         'lists.update', 'lists.archive', 'items.create', 'items.update', 'items.delete', 'items.reorder',

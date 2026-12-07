@@ -54,6 +54,7 @@ class OwnerProjection implements ListProjection
             'price_estimate_cents' => $item->price_estimate_cents,
             'currency' => $item->currency,
             'notes' => $item->notes,
+            'specs' => $item->specs ?? [],
             'quantity' => $item->quantity,
             'position' => $item->position,
             'created_at' => $item->created_at->toJSON(),

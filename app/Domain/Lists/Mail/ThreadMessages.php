@@ -57,7 +57,7 @@ final class ThreadMessages
             postedAt: CarbonImmutable::parse($message->created_at),
             conversationUrl: $item->trashed() ? route('lists.show', $list->id) : route('lists.items.show', [$list->id, $item->id]),
             settingsUrl: route('settings.notifications'),
-            itemDetail: self::priceLabel($item),
+            itemDetail: self::itemDetail($item),
             guestOnlyDetail: self::claimSummary($item),
             earlier: array_values($earlier),
         );
@@ -81,6 +81,16 @@ final class ThreadMessages
             $replyTo,
             url(URL::signedRoute('mail.unsubscribe.show', ['item' => $item->id, 'user' => $follower->userId], absolute: false)),
         );
+    }
+
+    /** e.g. "Size: M · Colour: navy · about $45". */
+    private static function itemDetail(Item $item): ?string
+    {
+        $parts = array_map(fn (array $spec): string => $spec['name'].': '.$spec['value'], $item->specs ?? []);
+        $parts[] = self::priceLabel($item);
+        $detail = implode(' · ', array_filter($parts, fn (?string $part): bool => $part !== null));
+
+        return $detail === '' ? null : $detail;
     }
 
     /** e.g. "about $45". */
