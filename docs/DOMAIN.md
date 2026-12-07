@@ -142,6 +142,7 @@ Each Action is a plain class with a `handle()` method. It validates its input, a
 | `claims.claim` | `ClaimItem` (sets the caller's quantity; row-locked) | guest |
 | `claims.update` | `MarkClaimDone` (the caller's own claim: done or not; other guests see it) | guest |
 | `claims.release` | `ReleaseClaim` | guest |
+| `gifts.create` / `update` / `delete` | `AddGift` / `UpdateGift` / `RemoveGift`: something a guest got the owner that is not on the list. Every guest sees it in `lists.get` (`gifts`); only the giver changes it (`GiftAccess`) | guest |
 | `messages.list` / `messages.post` | `ListMessages` / `PostMessage` (web, API and inbound mail) | member |
 | follow / mute | `SetItemMuted` | member |
 | `members.list` | `ListMembers` | member |

@@ -10,6 +10,8 @@ import { fetchWrapper } from '@/fetchWrapper';
 import type {
   Context,
   Envelope,
+  Gift,
+  GiftInput,
   GuestItem,
   InviteInput,
   InviteResult,
@@ -39,6 +41,8 @@ export const paths = {
   item: (item: Ulid) => `${BASE}/items/${seg(item)}`,
   itemsReorder: (list: Ulid) => `${BASE}/lists/${seg(list)}/items/reorder`,
   claim: (item: Ulid) => `${BASE}/items/${seg(item)}/claim`,
+  gifts: (list: Ulid) => `${BASE}/lists/${seg(list)}/gifts`,
+  gift: (gift: Ulid) => `${BASE}/gifts/${seg(gift)}`,
   messages: (item: Ulid) => `${BASE}/items/${seg(item)}/messages`,
   follow: (item: Ulid) => `${BASE}/items/${seg(item)}/follow`,
   members: (list: Ulid) => `${BASE}/lists/${seg(list)}/members`,
@@ -97,6 +101,10 @@ export const api = {
   claim: (item: Ulid, quantity = 1) => post<GuestItem>(paths.claim(item), { quantity }),
   /** `claims.update` (guest only): mark the viewer's claim done, or not. */
   setClaimDone: (item: Ulid, done: boolean) => put<GuestItem>(paths.claim(item), { done }),
+  /** `gifts.create` (guest only): something got for the owner that is not on the list. */
+  addGift: (list: Ulid, input: GiftInput) => post<Gift>(paths.gifts(list), input),
+  /** `gifts.delete` (guest only, the giver). */
+  removeGift: (gift: Ulid) => del<unknown>(paths.gift(gift)),
   /** `claims.release` (guest only): "Put it back". */
   release: (item: Ulid) => del<GuestItem>(paths.claim(item)),
 

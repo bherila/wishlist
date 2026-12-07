@@ -2,8 +2,10 @@
 
 namespace App\Domain\Lists\Projections;
 
+use App\Domain\Lists\ListViewer;
 use App\Domain\Lists\MessageAudience;
 use App\Models\Claim;
+use App\Models\Gift;
 use App\Models\Item;
 use App\Models\ItemFollower;
 use App\Models\User;
@@ -13,7 +15,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * The guest projection: everything the owner projection has, plus claims (with claimer names),
- * availability, guests-audience messages and the viewer's follow state.
+ * availability, the other gifts guests recorded, guests-audience messages and the viewer's
+ * follow state.
  */
 final class GuestProjection extends OwnerProjection
 {
@@ -27,7 +30,36 @@ final class GuestProjection extends OwnerProjection
 
     public function list(): array
     {
-        return parent::list() + $this->unitCounts();
+        return parent::list() + $this->unitCounts() + ['gifts' => $this->gifts()];
+    }
+
+    /**
+     * The other gifts guests recorded for this list's owner (not on the list), oldest first.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function gifts(): array
+    {
+        return Gift::query()->with('user')->where('list_id', $this->viewer->list->id)->orderBy('created_at')->orderBy('id')->get()
+            ->map(fn (Gift $gift): array => self::giftFor($this->viewer, $gift))->values()->all();
+    }
+
+    /**
+     * One gift as a guest of its list sees it. Callers have already established that the viewer
+     * is a guest; an owner never reaches this.
+     *
+     * @return array<string, mixed>
+     */
+    public static function giftFor(ListViewer $viewer, Gift $gift): array
+    {
+        return [
+            'id' => $gift->id,
+            'name' => $gift->name,
+            'notes' => $gift->notes,
+            'user' => ['id' => $gift->user_id, 'name' => $gift->user->name],
+            'mine' => $gift->user_id === $viewer->user->id,
+            'created_at' => $gift->created_at->toJSON(),
+        ];
     }
 
     protected function listExtras(): array

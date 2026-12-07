@@ -145,6 +145,24 @@ export interface OwnerList extends ListBase {
 export interface GuestList extends ListBase {
   role: 'guest';
   items: GuestItem[];
+  /** Other gifts guests got the owner that are not on the list. */
+  gifts: Gift[];
+}
+
+/** Something a guest got the owner that is not on the list. Guests only. */
+export interface Gift {
+  id: Ulid;
+  name: string;
+  notes: string | null;
+  user: Person;
+  /** The viewer recorded it. */
+  mine: boolean;
+  created_at: IsoDateTime;
+}
+
+export interface GiftInput {
+  name: string;
+  notes?: string | null;
 }
 
 export type ListDetail = OwnerList | GuestList;

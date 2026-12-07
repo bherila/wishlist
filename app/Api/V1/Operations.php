@@ -7,6 +7,7 @@ namespace App\Api\V1;
 use App\Api\V1\Handlers\AdminSetupHandler;
 use App\Api\V1\Handlers\ClaimHandler;
 use App\Api\V1\Handlers\ContextHandler;
+use App\Api\V1\Handlers\GiftHandler;
 use App\Api\V1\Handlers\ItemHandler;
 use App\Api\V1\Handlers\ListHandler;
 use App\Api\V1\Handlers\MemberHandler;
@@ -99,6 +100,11 @@ final class Operations
         $preferences = self::preferencesSchema();
         $listId = Schema::id('The list id.');
         $itemId = Schema::id('The item id.');
+        $giftId = Schema::id('The gift id, from a list\'s gifts.');
+        $giftFields = [
+            'name' => Schema::string(200, 'What you got them, for example "Blue rain jacket".', min: 1),
+            'notes' => Schema::string(1000, nullable: true),
+        ];
         $memberId = ['type' => ['integer', 'string'], 'description' => 'The member id.', 'maxLength' => 26, 'minimum' => 1];
         $listFields = [
             'title' => Schema::string(120, 'For example "Katherine\'s birthday list 2027".', min: 1),
@@ -216,6 +222,15 @@ final class Operations
             self::op('claims.release', 'Put item back', 'Withdraw your claim on an item, so someone else can get it.',
                 Effect::LocalWrite, new Requirement(['claims:write']), 'DELETE', '/items/{item}/claim', [ClaimHandler::class, 'release'],
                 Schema::object(['item' => $itemId], ['item']), self::data($item), idempotent: true),
+            self::op('gifts.create', 'Record another gift', 'Record something you got the owner that is not on the list, so the other guests do not buy it too. The owners never see it.',
+                Effect::LocalWrite, new Requirement(['claims:write']), 'POST', '/lists/{list}/gifts', [GiftHandler::class, 'store'],
+                Schema::object(['list' => $listId, ...$giftFields], ['list', 'name']), self::data(self::giftSchema()), [201]),
+            self::op('gifts.update', 'Edit another gift', 'Change a gift you recorded.',
+                Effect::LocalWrite, new Requirement(['claims:write']), 'PUT', '/gifts/{gift}', [GiftHandler::class, 'update'],
+                Schema::object(['gift' => $giftId, ...$giftFields], ['gift']), self::data(self::giftSchema()), idempotent: true),
+            self::op('gifts.delete', 'Remove another gift', 'Remove a gift you recorded.',
+                Effect::Destructive, new Requirement(['claims:write']), 'DELETE', '/gifts/{gift}', [GiftHandler::class, 'destroy'],
+                Schema::object(['gift' => $giftId], ['gift']), self::data(Schema::object(['id' => $giftId, 'removed' => Schema::boolean()], ['id', 'removed'])), idempotent: true),
 
             self::op('messages.list', 'List messages', 'An item\'s conversation, as your role lets you see it. Each message names its audience.',
                 Effect::Read, new Requirement(['lists:read']), 'GET', '/items/{item}/messages', [MessageHandler::class, 'index'],
@@ -393,7 +408,21 @@ final class Operations
             'available_count' => Schema::integer('Guests only: units still available across all items.'),
             'total_quantity' => Schema::integer('Guests only: units wanted across all items.'),
             'my_claim_count' => Schema::integer('Guests only: units you claimed.'),
+            'gifts' => Schema::list(self::giftSchema(), 1000, 'Guests only: other gifts guests got the owner that are not on the list.'),
         ], [...self::LIST_REQUIRED, 'items']);
+    }
+
+    /** @return array<string, mixed> */
+    private static function giftSchema(): array
+    {
+        return Schema::object([
+            'id' => Schema::id('The gift id.'),
+            'name' => Schema::string(200),
+            'notes' => Schema::string(1000, nullable: true),
+            'user' => self::personSchema(),
+            'mine' => Schema::boolean('You recorded it.'),
+            'created_at' => Schema::dateTime(),
+        ], ['id', 'name', 'notes', 'user', 'mine', 'created_at']);
     }
 
     /** @return array<string, mixed> */

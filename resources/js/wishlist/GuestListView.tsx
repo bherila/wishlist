@@ -19,13 +19,14 @@ import {
 } from './format';
 import { LinkedAppCard } from './LinkedAppCard';
 import { OccasionBadge } from './occasions';
+import { type GiftApi, OtherGifts } from './OtherGifts';
 import { claimedUnits, claimStatus, type ItemFilter, matchesFilter } from './projection';
 import { type ClaimApi, useGuestClaims } from './useGuestClaims';
 
 interface GuestListViewProps {
   list: GuestList;
   me: Pick<Person, 'id' | 'name'>;
-  client: ClaimApi;
+  client: ClaimApi & GiftApi;
 }
 
 export function GuestListView({ list, me, client }: GuestListViewProps) {
@@ -145,6 +146,7 @@ export function GuestListView({ list, me, client }: GuestListViewProps) {
               <p className='m-0 text-[15px]'>Nothing yet. Pick something on the list and it shows up here.</p>
             )}
           </section>
+          <OtherGifts listId={list.id} owner={owner} initial={list.gifts} client={client} />
           <section className='flex items-start gap-3 rounded-2xl bg-info px-5 py-4 text-info-foreground'>
             <ShieldCheck className='mt-0.5 size-5 shrink-0' aria-hidden='true' />
             <p className='m-0 text-sm leading-relaxed text-info-foreground'>

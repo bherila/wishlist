@@ -52,7 +52,7 @@ const base = {
 };
 
 export function guestList(items: GuestItem[] = [guestItem(), claimedByOther()]): GuestList {
-  return { ...base, role: 'guest', items };
+  return { ...base, role: 'guest', items, gifts: [] };
 }
 
 /**

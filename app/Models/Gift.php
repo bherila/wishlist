@@ -1,0 +1,41 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Concerns\HasUlids;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Carbon;
+
+/**
+ * Something a guest got the list's owner that is not on the list ("other gifts"). Guests only:
+ * an owner never reads it. Write only through the gift Actions (AddGift, UpdateGift, RemoveGift).
+ *
+ * @property string $id
+ * @property string $list_id
+ * @property int $user_id
+ * @property string $name
+ * @property string|null $notes
+ * @property Carbon $created_at
+ * @property Carbon $updated_at
+ * @property-read WishList $list
+ * @property-read User $user
+ */
+class Gift extends Model
+{
+    use HasUlids;
+
+    protected $fillable = ['list_id', 'user_id', 'name', 'notes'];
+
+    /** @return BelongsTo<WishList, $this> */
+    public function list(): BelongsTo
+    {
+        return $this->belongsTo(WishList::class, 'list_id');
+    }
+
+    /** @return BelongsTo<User, $this> */
+    public function user(): BelongsTo
+    {
+        return $this->belongsTo(User::class);
+    }
+}

@@ -5,15 +5,23 @@ import { GuestListView } from '@/wishlist/GuestListView';
 import { applyClaim, applyDone, applyRelease, matchesFilter } from '@/wishlist/projection';
 import { TOAST_MS } from '@/wishlist/useGuestClaims';
 
-import { claimedByOther, guestItem, guestList, ME, SENTINEL_CLAIMER } from './fixtures';
+import { claimedByOther, guestItem, guestList, LIST_ID, ME, SENTINEL_CLAIMER } from './fixtures';
 
-function fakeClient(overrides: Partial<{ claim: jest.Mock; release: jest.Mock; setClaimDone: jest.Mock }> = {}) {
+function fakeClient(
+  overrides: Partial<{ claim: jest.Mock; release: jest.Mock; setClaimDone: jest.Mock; addGift: jest.Mock; removeGift: jest.Mock }> = {},
+) {
   return {
     claim: overrides.claim ?? jest.fn((id: string) => Promise.resolve(applyClaim(guestItem({ id }), ME))),
     release: overrides.release ?? jest.fn((id: string) => Promise.resolve(guestItem({ id }))),
     setClaimDone:
       overrides.setClaimDone ??
       jest.fn((id: string, done: boolean) => Promise.resolve(applyDone(applyClaim(guestItem({ id }), ME), done))),
+    addGift:
+      overrides.addGift ??
+      jest.fn((_list: string, input: { name: string }) =>
+        Promise.resolve({ id: 'GIFT2', name: input.name, notes: null, user: ME, mine: true, created_at: '2026-12-07T10:00:00Z' }),
+      ),
+    removeGift: overrides.removeGift ?? jest.fn(() => Promise.resolve({ removed: true })),
   };
 }
 
@@ -107,6 +115,22 @@ describe('GuestListView claim flow', () => {
     expect(client.setClaimDone).toHaveBeenCalledWith('01JDEXAMPLE0000000000ITEM1', true);
     expect(within(card('E-reader with warm light')).getByRole('button', { name: /Not done yet/ })).toHaveAttribute('aria-pressed', 'true');
     expect(within(card('Ceramic pour-over coffee set')).getByText(/Got by Sam/)).toBeInTheDocument();
+  });
+
+  it('lists other gifts and adds one', async () => {
+    const client = fakeClient();
+    const theirs = { id: 'GIFT1', name: 'Wool scarf', notes: null, user: { id: 99, name: 'Sam' }, mine: false, created_at: '2026-12-01T10:00:00Z' };
+    render(<GuestListView list={{ ...guestList(), gifts: [theirs] }} me={ME} client={client} />);
+    const section = screen.getByRole('region', { name: 'Other gifts' });
+    expect(within(section).getByText('Wool scarf')).toBeInTheDocument();
+    expect(within(section).queryByRole('button', { name: /Remove Wool scarf/ })).toBeNull();
+
+    fireEvent.change(within(section).getByRole('textbox', { name: 'Another gift' }), { target: { value: 'Rain boots' } });
+    fireEvent.click(within(section).getByRole('button', { name: /Add/ }));
+
+    expect(await within(section).findByText('Rain boots')).toBeInTheDocument();
+    expect(client.addGift).toHaveBeenCalledWith(LIST_ID, { name: 'Rain boots' });
+    expect(within(section).getByRole('button', { name: /Remove Rain boots/ })).toBeInTheDocument();
   });
 });
 
