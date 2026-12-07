@@ -4,6 +4,7 @@ namespace Tests\Support\OwnerSurfaces\Registrations;
 
 use App\Domain\Lists\Actions\ApplyPendingInvitations;
 use App\Domain\Lists\Actions\ArchiveList;
+use App\Domain\Lists\Actions\ChangeMemberRole;
 use App\Domain\Lists\Actions\ClaimItem;
 use App\Domain\Lists\Actions\CreateItem;
 use App\Domain\Lists\Actions\CreateList;
@@ -51,6 +52,7 @@ final class DomainSurfaces implements SurfaceRegistrations
             'action:InviteMembers' => OwnerSurface::probe(fn (F $f) => app(InviteMembers::class)->handle($f->owner, $f->list, ['new@example.test', 'gwen@example.test'], null), ['new@example.test']),
             'action:InviteMember' => OwnerSurface::probe(fn (F $f) => app(InviteMember::class)->handle($f->owner, $f->list, ['email' => 'new@example.test']), ['new@example.test']),
             'action:ResendInvitation' => OwnerSurface::probe(fn (F $f) => app(ResendInvitation::class)->handle($f->owner, $f->pendingMember), ['pending@example.test']),
+            'action:ChangeMemberRole' => OwnerSurface::probe(fn (F $f) => app(ChangeMemberRole::class)->handle($f->owner, $f->guestMember, ['role' => 'owner']), ['Gwen Guest']),
             'action:RemoveMember' => OwnerSurface::probe(fn (F $f) => app(RemoveMember::class)->handle($f->owner, $f->guestMember)),
             'action:ListMembers' => OwnerSurface::probe(fn (F $f) => app(ListMembers::class)->handle($f->owner, $f->list), ['Gwen Guest', 'pending@example.test']),
             'action:SuggestInvitees' => OwnerSurface::probe(fn (F $f) => app(SuggestInvitees::class)->handle($f->owner, $f->list, ['query' => ''])),

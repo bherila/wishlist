@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 namespace App\Api\V1\Handlers;
 
+use App\Domain\Lists\Actions\ChangeMemberRole;
 use App\Domain\Lists\Actions\InviteMembers;
 use App\Domain\Lists\Actions\ListMembers;
 use App\Domain\Lists\Actions\RemoveMember;
 use App\Domain\Lists\Actions\ResendInvitation;
 use App\Domain\Lists\Actions\SuggestInvitees;
 use App\Domain\Lists\ListViewer;
+use App\Domain\Lists\MemberRole;
 use App\Models\User;
 use App\Models\WishList;
 use App\Support\ProviderAdministration;
@@ -18,7 +20,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
 
-/** members.list, members.invite, members.resend, members.remove, invites.suggest. */
+/** members.list, members.invite, members.resend, members.update, members.remove, invites.suggest. */
 final class MemberHandler extends Handler
 {
     public const int MAX_EMAILS = 20;
@@ -28,10 +30,11 @@ final class MemberHandler extends Handler
         'emails' => ['required', 'array', 'min:1', 'max:'.self::MAX_EMAILS],
         'emails.*' => ['required', 'string', 'max:254'],
         'note' => ['nullable', 'string', 'max:1000'],
+        'role' => ['sometimes', 'string', 'in:guest,owner'],
     ];
 
-    /** members.invite's 403 to an administrator who is not on the list. */
-    public const string ADMINISTRATOR_OFF_LIST = 'You are not an owner of this list. As an administrator, invite people for its owner with admin.members.invite (MCP tool admin_members_invite).';
+    /** members.invite's and members.update's 403 to an administrator who is not on the list. */
+    public const string ADMINISTRATOR_OFF_LIST = 'You are not an owner of this list. As an administrator, manage its members for its owner with admin.members.invite / admin.members.update (MCP tools admin_members_invite, admin_members_update).';
 
     public function index(Request $request, ListMembers $action): JsonResponse
     {
@@ -49,7 +52,7 @@ final class MemberHandler extends Handler
         $list = $this->list($request);
         $this->refuseAdministratorOffList($actor, $list);
 
-        $result = $action->handle($actor, $list, $input['emails'], $input['note'] ?? null);
+        $result = $action->handle($actor, $list, $input['emails'], $input['note'] ?? null, MemberRole::from($input['role'] ?? MemberRole::Guest->value));
 
         return $this->data($result, $result['members'] === [] ? 422 : 201);
     }
@@ -59,6 +62,15 @@ final class MemberHandler extends Handler
         $list = $this->list($request);
 
         return $this->data($action->handle($this->actor($request), $this->member($request, $list)));
+    }
+
+    public function update(Request $request, ChangeMemberRole $action): JsonResponse
+    {
+        $actor = $this->actor($request);
+        $list = $this->list($request);
+        $this->refuseAdministratorOffList($actor, $list);
+
+        return $this->data($action->handle($actor, $this->member($request, $list), $this->input($request)));
     }
 
     public function destroy(Request $request, RemoveMember $action): JsonResponse
