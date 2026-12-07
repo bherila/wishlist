@@ -151,6 +151,29 @@ controller; [docs/IDENTITY.md](docs/IDENTITY.md)). What that trusts the provider
   mailbox's owner, over an MCP token with `claims:write`, and only while they are still a guest
   of the item's list; it is asked again on every claim, renewal and completion.
 
+## Code mode (MCP `execute_code`)
+
+An agent's JavaScript runs on this server, so its isolation is the security boundary:
+
+- **QuickJS in WebAssembly, in a fresh node process per run** (`CodeSandbox`,
+  `resources/sandbox/runner.ts`). The code sees plain ECMAScript and an `api` object: no
+  `require`, modules, `fetch`, timers, filesystem or `process`. Escaping needs a QuickJS or
+  WebAssembly engine bug; the outer layers limit what such a bug reaches.
+- **The process holds nothing worth taking.** It starts with an empty environment (only
+  `LANG`), so none of the `.env` secrets, and node's permission model (`--permission`) lets it
+  read only the runner file and refuses child processes, workers and native addons. It still has
+  node's network stack; the permission model does not cover sockets.
+- **Only reads, as the caller.** Each `api.*` call comes back to PHP and runs exactly as
+  `call_operation` would: an operation this connection may use, read-only, through its own
+  route, with its output checked against its schema. Writes stay separate tools for the client
+  to confirm, and the owner-blind projections apply to what the code reads.
+- **Bounded.** 2 s of sandbox CPU, 10 s wall clock, 64 MB of WebAssembly memory (a fixed
+  `WebAssembly.Memory`: QuickJS's own limit counts allocations, not bytes, on this build),
+  a 256 KB QuickJS stack, 50 operation calls, 200 KB of result and 20 KB of console output per
+  run (`config/agent_api.php`). Each run holds one PHP-FPM worker for its duration.
+- **Off switch:** `MCP_CODE_EXECUTION_ENABLED=false` unlists the tool; it is also unlisted when
+  node or the built runner is missing.
+
 ## Optional provider-administrator owner setup
 
 `WISHLIST_PROVIDER_ADMINISTRATION_ENABLED=true` explicitly trusts active administrators
