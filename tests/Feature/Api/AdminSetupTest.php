@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Api;
 
+use App\Api\V1\Handlers\MemberHandler;
 use App\Api\V1\Mcp\CodeMode;
 use App\Api\V1\Operations;
 use App\Api\V1\Scopes;
@@ -157,6 +158,24 @@ final class AdminSetupTest extends TestCase
         $this->postJson('/api/v1/admin/users/'.$f->outsider->id.'/lists/'.$f->list->id.'/members', ['emails' => ['x@example.test']])->assertNotFound();
         $this->authority = false;
         $this->postJson('/api/v1/admin/users/'.$f->owner->id.'/lists/'.$f->list->id.'/members', ['emails' => ['x@example.test']])->assertForbidden();
+        $this->assertDatabaseMissing('list_members', ['email' => 'x@example.test']);
+        Event::assertNotDispatched(InvitationRequested::class);
+    }
+
+    public function test_members_invite_tells_an_administrator_off_the_list_403_and_a_stranger_still_404(): void
+    {
+        Event::fake([InvitationRequested::class]);
+        $f = $this->fixture;
+        $path = '/api/v1/lists/'.$f->list->id.'/members';
+        $this->withToken('test-token')->postJson($path, ['emails' => ['x@example.test']])
+            ->assertForbidden()->assertJsonPath('message', MemberHandler::ADMINISTRATOR_OFF_LIST);
+        $this->rpc('tools/call', ['name' => 'members_invite', 'arguments' => ['list' => $f->list->id, 'emails' => ['x@example.test']]])
+            ->assertJsonPath('result.isError', true)
+            ->assertJsonPath('result.content.0.text', MemberHandler::ADMINISTRATOR_OFF_LIST);
+
+        // Without administrator authority the same caller is a stranger: the list stays unconfirmed.
+        $this->authority = false;
+        $this->withToken('test-token')->postJson($path, ['emails' => ['x@example.test']])->assertNotFound();
         $this->assertDatabaseMissing('list_members', ['email' => 'x@example.test']);
         Event::assertNotDispatched(InvitationRequested::class);
     }
