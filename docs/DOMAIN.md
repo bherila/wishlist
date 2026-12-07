@@ -13,9 +13,12 @@ their results; they hold no business rules of their own.
 | `wish_lists` | ulid `id`, `title` (≤120), `occasion` (`birthday, christmas, wedding, baby_shower, mothers_day, fathers_day, anniversary, other`), `event_date`, `description` (≤2000), `linked_url` (https, ≤2048), `archived_at`. No owner column: ownership lives in members. |
 | `list_members` | `list_id`, `user_id` (null until a pending invite is applied), `email` (trimmed, lower-cased), `role` `owner\|guest`, `invited_by_id`, `invited_at`, `joined_at`, `removed_at`. Unique (`list_id`, `email`). A list can have several owners; every owner is owner-side and blind. |
 | `items` | ulid `id`, `list_id`, `name` (≤200), `url` (http/https), `price_estimate_cents`, `currency` (`USD`), `notes` (≤5000), `quantity` (≥1), `position`, soft deletes. |
-| `claims` | `item_id`, `user_id`, `quantity`, `created_at`. Unique (`item_id`, `user_id`). No claim raises the sum per item past `items.quantity`, but an owner can lower the quantity below it (see Claiming). Releasing deletes the row. |
+| `claims` | `item_id`, `user_id`, `quantity`, `done_at` (the claimer marked it bought), `created_at`. Unique (`item_id`, `user_id`). No claim raises the sum per item past `items.quantity`, but an owner can lower the quantity below it (see Claiming). Releasing deletes the row. |
 | `item_messages` | ulid `id`, `item_id`, `author_id` (null for system notices), `audience` `guests\|everyone`, `body` (≤5000, plain text), `source` `web\|email\|api\|system`, `email_message_id` (unique), `created_at`. Immutable. |
 | `item_followers` | (`item_id`, `user_id`), `muted_at`. Claiming or posting follows an item; muting stops its email and push. |
+| `gifts` | ulid `id`, `list_id`, `user_id` (the giver), `name` (≤200), `notes` (≤1000). Other gifts: what a guest got the owner that is not on the list. Every guest sees them; only the giver changes them; owners never see them. |
+| `gift_matches` | ulid `id`, `gift_id`, `item_id`, `source` `check\|guest`, `reason` (≤500), `proposed_by_id`, `dismissed_at`. Unique (`gift_id`, `item_id`). "This item may be that gift", for the giver to link (the gift becomes their done claim) or dismiss. Guests only. |
+| `user_ai_keys`, `ai_spend` | A person's own model key for the duplicate check (encrypted, never returned), and the deployment key's spend per month. |
 | `list_events` | Append-only audit: claimed, claim changed, released, item edited/deleted, member invited/resent/joined/removed. Never exposed to owners. |
 
 `notification_preferences` and `push_subscriptions` belong to the push layer (`docs/PUSH.md`).
@@ -90,7 +93,7 @@ Both the list and the card share `ListBase`:
 `member_count` counts the people the list is shared with: active guest members, joined or not.
 
 - **`list()`** adds `member_id` (the viewer's member row) and `items` (item shapes for the viewer, by position). An owner's list also has `pending_member_count`: members who have not opened their invite yet.
-- **Guest list and guest card** add unit counts across the list: `available_count`, `total_quantity` and `my_claim_count`.
+- **Guest list and guest card** add unit counts across the list: `available_count`, `total_quantity` and `my_claim_count`. The guest list also has `gifts` (other gifts) and `gift_matches` (pending matches).
 - **`Projections::dashboard(user)`** returns `{ "mine": [owner cards], "shared": [guest cards] }`.
 
 ### Message (`message()`, `messages(item)`)
@@ -184,6 +187,28 @@ The listeners are in `app/Listeners/Lists`, registered by event discovery
 | `MemberRemoved` | `RevokeRemovedMemberReplyTokens` (sync), `RevokeProviderInvitation` (queued) | Reply addresses for that list stop at once; a pending provider invitation is revoked. |
 | `ItemClaimed`, `ItemReleased` | none | A claim notifies nobody: never an owner, and not co-guests either (they see it on the list). |
 | `ItemChangedAfterClaim` | none | The notice is a message and goes out once, through `MessagePosted`. |
+
+### The duplicate check
+
+`CreateItem`, and `UpdateItem` when the name, notes or link change, queue `CheckItemAgainstGifts`
+(one per item, a minute out, so a burst of edits is checked once). `DuplicateCheck` asks, per
+guest with gifts on the list that were never paired with the item, whether the item is one of
+that guest's gifts. A question carries the item and that one guest's gifts, by id: no names of
+people, no claims, no other guest's gifts. A yes becomes a `check` gift match. Who answers, in
+order (`config/duplicate_check.php`):
+
+1. The deployment's key (`DUPLICATE_CHECK_PROVIDER`, that provider's genai-laravel key and model),
+   while this month's spend (`ai_spend`) is under `DUPLICATE_CHECK_MONTHLY_BUDGET_USD`.
+2. The guest's own key (`ai_key.update`, or "Your AI key" on the notifications page).
+3. The guest's own AI client: the question waits in their genai-laravel mailbox, and an agent
+   connected over MCP with `claims:write` drains it with `claim_genai_request` /
+   `complete_genai_request`. `genai:mcp:deliver` (every minute) applies the answer through
+   `DuplicateCheckDelivery`; `DuplicateCheckMailboxAccess` lets only the mailbox's owner, still a
+   guest of the item's list, touch a question. Needs `GENAI_MCP_ENABLED=true`.
+
+A failing backend falls through to the next. The job never fails the owner's request. Agents can
+also do the whole thing by hand: read `gifts` and `items` in `lists.get`, then
+`gifts.matches.create`.
 
 Every listener respects `notification_preferences` per channel: the mail side checks the email
 switch, and `SendsPush` the push switch.

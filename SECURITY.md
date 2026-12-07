@@ -134,6 +134,23 @@ controller; [docs/IDENTITY.md](docs/IDENTITY.md)). What that trusts the provider
   nothing a token holder can do, but list only domains whose mail still reaches this
   application, and remove each once it has drained.
 
+## The duplicate check (AI)
+
+- **What leaves the site.** A question carries one item's name, notes and link (what every guest
+  of the list sees) and one guest's other gifts, by name, notes and id. No names of people, no
+  claims, no messages. With the deployment's key it goes to that provider under the deployment's
+  account; with a guest's own key or mailbox, to the guest's own provider or client. The site
+  trusts the provider's own retention terms for that content.
+- **Owners are not told.** The answer becomes a guests-only gift match. The job runs after the
+  owner's request and swallows its own errors, so an owner's edit behaves the same whatever
+  guests have recorded (`OwnerBlindCensusTest` probes `CheckItemAgainstGifts`).
+- **Personal keys are encrypted with `APP_KEY`** (`user_ai_keys`) and never returned; rotating
+  `APP_KEY` without re-encrypting makes them unreadable, and the check then falls through to
+  the mailbox.
+- **Mailbox questions are the giver's alone.** `DuplicateCheckMailboxAccess` admits only the
+  mailbox's owner, over an MCP token with `claims:write`, and only while they are still a guest
+  of the item's list; it is asked again on every claim, renewal and completion.
+
 ## Optional provider-administrator owner setup
 
 `WISHLIST_PROVIDER_ADMINISTRATION_ENABLED=true` explicitly trusts active administrators

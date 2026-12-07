@@ -58,7 +58,7 @@ final class AgentApiTest extends TestCase
             'lists.list', 'lists.get', 'lists.create', 'lists.update', 'lists.archive',
             'items.create', 'items.update', 'items.delete', 'items.reorder', 'items.follow', 'items.unfollow',
             'claims.claim', 'claims.update', 'claims.release', 'gifts.create', 'gifts.update', 'gifts.delete', 'gifts.matches.create', 'gifts.matches.dismiss', 'gifts.link', 'messages.list', 'messages.post', 'members.list', 'members.invite', 'members.resend', 'members.update', 'members.remove',
-            'invites.suggest', 'notifications.preferences.get', 'notifications.preferences.update',
+            'invites.suggest', 'ai_key.get', 'ai_key.update', 'ai_key.delete', 'notifications.preferences.get', 'notifications.preferences.update',
             'push.subscriptions.create', 'push.subscriptions.delete',
         ], $ids);
 

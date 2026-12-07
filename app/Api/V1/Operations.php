@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Api\V1;
 
 use App\Api\V1\Handlers\AdminSetupHandler;
+use App\Api\V1\Handlers\AiKeyHandler;
 use App\Api\V1\Handlers\ClaimHandler;
 use App\Api\V1\Handlers\ContextHandler;
 use App\Api\V1\Handlers\GiftHandler;
@@ -14,6 +15,7 @@ use App\Api\V1\Handlers\MemberHandler;
 use App\Api\V1\Handlers\MessageHandler;
 use App\Api\V1\Handlers\NotificationHandler;
 use App\Domain\Lists\Projections\ListProjection;
+use App\Models\UserAiKey;
 use App\Support\ProviderAdministration;
 use Bherila\McpLaravelBridge\Capabilities\Effect;
 use Bherila\McpLaravelBridge\Capabilities\McpBinding;
@@ -277,6 +279,18 @@ final class Operations
                     'shared_list_titles' => Schema::list(Schema::string(120), 5, 'A few of those lists\' titles.'),
                 ], ['user_id', 'name', 'email', 'shared_list_count', 'shared_list_titles']), 8))),
 
+            self::op('ai_key.get', 'Get your AI key', 'Whether you set your own model key for the duplicate check (whether a new item is one of your other gifts), and which provider. The key itself is never returned.',
+                Effect::Read, new Requirement(['claims:write']), 'GET', '/me/ai-key', [AiKeyHandler::class, 'show'], $empty, self::data(self::aiKeySchema())),
+            self::op('ai_key.update', 'Set your AI key', 'Set your own model key (anthropic, gemini or bedrock) for the duplicate check, used when the site\'s key is blank or over its monthly budget. Stored encrypted.',
+                Effect::LocalWrite, new Requirement(['claims:write']), 'PUT', '/me/ai-key', [AiKeyHandler::class, 'update'],
+                Schema::object([
+                    'provider' => Schema::enum(UserAiKey::PROVIDERS),
+                    'api_key' => Schema::string(500, 'The key. Never returned.', min: 8),
+                    'model' => Schema::string(100, 'A model id; blank for the site\'s default for that provider.', nullable: true),
+                    'region' => Schema::string(32, 'bedrock only, for example us-east-1.', nullable: true),
+                ], ['provider', 'api_key']), self::data(self::aiKeySchema()), idempotent: true),
+            self::op('ai_key.delete', 'Remove your AI key', 'Forget your own model key.',
+                Effect::Destructive, new Requirement(['claims:write']), 'DELETE', '/me/ai-key', [AiKeyHandler::class, 'destroy'], $empty, self::data(self::aiKeySchema()), idempotent: true),
             self::op('notifications.preferences.get', 'Get notification preferences', 'Which notifications you get, by email and by push.',
                 Effect::Read, new Requirement(['notifications:read']), 'GET', '/notification-preferences', [NotificationHandler::class, 'show'],
                 $empty, self::data($preferences)),
@@ -420,6 +434,19 @@ final class Operations
             'gifts' => Schema::list(self::giftSchema(), 1000, 'Guests only: other gifts guests got the owner that are not on the list.'),
             'gift_matches' => Schema::list(self::matchSchema(), 1000, 'Guests only: items that may be one of those gifts, waiting for the giver to link or dismiss.'),
         ], [...self::LIST_REQUIRED, 'items']);
+    }
+
+    /** @return array<string, mixed> */
+    private static function aiKeySchema(): array
+    {
+        return Schema::object([
+            'configured' => Schema::boolean(),
+            'provider' => ['type' => ['string', 'null'], 'enum' => [...UserAiKey::PROVIDERS, null]],
+            'model' => Schema::string(100, nullable: true),
+            'region' => Schema::string(32, nullable: true),
+            'key_ends_with' => Schema::string(4, 'The key\'s last four characters.', nullable: true),
+            'updated_at' => ['type' => ['string', 'null'], 'format' => 'date-time'],
+        ], ['configured', 'provider', 'model', 'region', 'key_ends_with', 'updated_at']);
     }
 
     /** @return array<string, mixed> */

@@ -173,6 +173,25 @@ export interface Gift {
   created_at: IsoDateTime;
 }
 
+export type AiProvider = 'anthropic' | 'gemini' | 'bedrock';
+
+/** `ai_key.get`: your own model key for the duplicate check. The key itself is never returned. */
+export interface AiKeyStatus {
+  configured: boolean;
+  provider: AiProvider | null;
+  model: string | null;
+  region: string | null;
+  key_ends_with: string | null;
+  updated_at: IsoDateTime | null;
+}
+
+export interface AiKeyInput {
+  provider: AiProvider;
+  api_key: string;
+  model?: string | null;
+  region?: string | null;
+}
+
 export interface GiftInput {
   name: string;
   notes?: string | null;

@@ -3,6 +3,7 @@
 namespace App\Domain\Lists\Actions;
 
 use App\Domain\Lists\ClaimerNotice;
+use App\Domain\Lists\DuplicateCheck\DuplicateCheck;
 use App\Domain\Lists\Events\ItemChangedAfterClaim;
 use App\Domain\Lists\ListEventType;
 use App\Domain\Lists\ListViewer;
@@ -30,7 +31,8 @@ final class UpdateItem
         ListOpen::ensure($item->list);
         $data = ItemRules::validate($input, partial: true);
 
-        $changed = DB::transaction(function () use ($actor, $item, $data): ?ItemChangedAfterClaim {
+        $fields = [];
+        $changed = DB::transaction(function () use ($actor, $item, $data, &$fields): ?ItemChangedAfterClaim {
             $item->fill($data);
             if (! $item->isDirty()) {
                 return null;
@@ -44,6 +46,9 @@ final class UpdateItem
 
         if ($changed !== null) {
             ClaimerNotice::dispatch($changed);
+        }
+        if (array_intersect($fields, ['name', 'notes', 'url']) !== []) {
+            DuplicateCheck::queue($item);
         }
 
         return Projections::for($viewer)->item($item);

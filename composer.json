@@ -8,6 +8,7 @@
     "require": {
         "php": "^8.5",
         "bherila/auth-laravel": "^0.32.2",
+        "bherila/genai-laravel": "^0.4.0",
         "bherila/mcp-laravel-bridge": "^0.7.0",
         "erusev/parsedown": "^1.8",
         "laravel/framework": "^13.44.1",
