@@ -131,7 +131,7 @@ final class AdminSetupHandler extends Handler
     /**
      * members.invite for the selected owner: they are the inviter, so the email, the
      * provider sign-up, the daily invitation limits and the list's event history are theirs.
-     * Audited to the administrator once per call that invited anyone.
+     * Audited to the administrator once per call that invited anyone, in the same transaction.
      */
     public function invite(Request $request, InviteMembers $action): JsonResponse
     {
@@ -140,10 +140,16 @@ final class AdminSetupHandler extends Handler
         $input = Validator::make($this->input($request), MemberHandler::INVITE_RULES)->validate();
         ListViewer::for($owner, $list)->mustOwn();
 
-        $result = $action->handle($owner, $list, $input['emails'], $input['note'] ?? null);
-        if ($result['members'] !== []) {
-            $this->audit($request, $owner, $list->id, 'members.invite');
-        }
+        // One transaction, like every admin write: an audit failure rolls the invitations back,
+        // and InvitationRequested (dispatched after commit) never sends them.
+        $result = DB::transaction(function () use ($request, $owner, $list, $input, $action): array {
+            $result = $action->handle($owner, $list, $input['emails'], $input['note'] ?? null);
+            if ($result['members'] !== []) {
+                $this->audit($request, $owner, $list->id, 'members.invite');
+            }
+
+            return $result;
+        });
 
         return $this->data($result, $result['members'] === [] ? 422 : 201);
     }

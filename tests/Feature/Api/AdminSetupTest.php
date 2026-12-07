@@ -16,6 +16,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request as ClientRequest;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Testing\TestResponse;
 use Laravel\Passport\Passport;
 use Symfony\Component\HttpFoundation\Response;
@@ -231,6 +232,21 @@ final class AdminSetupTest extends TestCase
         });
         $this->withToken('test-token')->postJson('/api/v1/admin/users/'.$this->fixture->owner->id.'/lists', ['title' => 'Must roll back', 'occasion' => 'other'])->assertStatus(500);
         $this->assertSame($before, WishList::query()->count());
+    }
+
+    public function test_admin_invitations_roll_back_and_are_never_sent_if_their_audit_cannot_be_recorded(): void
+    {
+        Queue::fake();
+        ListEvent::creating(static function (ListEvent $event): void {
+            if ($event->type === ListEventType::AdminSetup) {
+                throw new \RuntimeException('Synthetic audit failure');
+            }
+        });
+        $f = $this->fixture;
+        $this->withToken('test-token')->postJson('/api/v1/admin/users/'.$f->owner->id.'/lists/'.$f->list->id.'/members', ['emails' => ['rolled.back@example.test']])->assertStatus(500);
+        $this->assertDatabaseMissing('list_members', ['email' => 'rolled.back@example.test']);
+        $this->assertDatabaseMissing('list_events', ['list_id' => $f->list->id, 'type' => ListEventType::MemberInvited->value]);
+        Queue::assertNothingPushed();
     }
 
     public function test_a_target_whose_provider_access_ended_cannot_receive_admin_setup(): void
