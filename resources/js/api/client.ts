@@ -11,6 +11,7 @@ import type {
   AiKeyInput,
   AiKeyStatus,
   Context,
+  DeploymentSettings,
   Envelope,
   Gift,
   GiftInput,
@@ -46,6 +47,7 @@ export const paths = {
   claim: (item: Ulid) => `${BASE}/items/${seg(item)}/claim`,
   gifts: (list: Ulid) => `${BASE}/lists/${seg(list)}/gifts`,
   aiKey: () => `${BASE}/me/ai-key`,
+  adminSettings: () => `${BASE}/admin/settings`,
   gift: (gift: Ulid) => `${BASE}/gifts/${seg(gift)}`,
   giftLink: (gift: Ulid) => `${BASE}/gifts/${seg(gift)}/link`,
   matchDismiss: (match: Ulid) => `${BASE}/gift-matches/${seg(match)}/dismiss`,
@@ -107,6 +109,8 @@ export const api = {
   claim: (item: Ulid, quantity = 1) => post<GuestItem>(paths.claim(item), { quantity }),
   /** `claims.update` (guest only): mark the viewer's claim done, or not. */
   setClaimDone: (item: Ulid, done: boolean) => put<GuestItem>(paths.claim(item), { done }),
+  /** `admin.settings.get` (provider administrators): the deployment's settings, never its secrets. */
+  getAdminSettings: () => get<DeploymentSettings>(paths.adminSettings()),
   /** `ai_key.get`: whether you set your own model key for the duplicate check. */
   getAiKey: () => get<AiKeyStatus>(paths.aiKey()),
   /** `ai_key.update`: set your own model key. */

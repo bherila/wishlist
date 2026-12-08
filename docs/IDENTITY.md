@@ -252,7 +252,7 @@ history name the owner, and the audit names the administrator too. It needs the
 `members_invite` on it gets a 403 that points here; anyone else not on a list still
 gets a 404, so the list's existence is never confirmed to them.
 Read tools in core listing mode are reached through `search_operations` and
-`call_operation`, as with other reads. Write tools are separate so clients can request
+`call_operation` (or `execute_code`, which chains them in one script), as with other reads. Write tools are separate so clients can request
 confirmation. Connections need the appropriate list read/write or members:write OAuth scope.
 
 Only existing local accounts with an active provider binding may be selected. The

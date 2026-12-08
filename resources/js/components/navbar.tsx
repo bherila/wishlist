@@ -1,4 +1,4 @@
-import { Bell, Bot, Gift, Laptop, LayoutGrid, LogOut, Moon, Plus, Sun } from 'lucide-react';
+import { Bell, Bot, Gift, Laptop, LayoutGrid, LogOut, Moon, Plus, Settings, Sun } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
 import type { SwitcherApp } from '@/api/types';
@@ -31,6 +31,8 @@ interface NavbarProps {
   apps?: SwitcherApp[];
   /** The notification settings page. */
   notificationsUrl?: string;
+  /** The admin settings page, for a provider administrator; null hides the link. */
+  adminSettingsUrl?: string | null;
   currentPath?: string;
 }
 
@@ -116,6 +118,7 @@ export default function Navbar({
   userName = null,
   apps = [],
   notificationsUrl = '/settings/notifications',
+  adminSettingsUrl = null,
   currentPath = typeof window !== 'undefined' ? window.location.pathname : '/',
 }: NavbarProps) {
   const [theme, setTheme] = useTheme();
@@ -205,6 +208,14 @@ export default function Navbar({
                     Notifications
                   </a>
                 </DropdownMenuItem>
+                {adminSettingsUrl ? (
+                  <DropdownMenuItem asChild>
+                    <a href={adminSettingsUrl} className='min-h-11 text-foreground no-underline hover:no-underline'>
+                      <Settings aria-hidden='true' />
+                      Admin settings
+                    </a>
+                  </DropdownMenuItem>
+                ) : null}
                 <InstallPromptSlot variant='menu' />
               </DropdownMenuGroup>
               <DropdownMenuSeparator />

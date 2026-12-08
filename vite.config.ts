@@ -14,6 +14,7 @@ export default defineConfig({
                 'resources/js/navbar.tsx',
                 'resources/js/pwa.ts',
                 'resources/js/notifications.tsx',
+                'resources/js/admin-settings.tsx',
                 'resources/js/pages/dashboard.tsx',
                 'resources/js/pages/list.tsx',
                 'resources/js/pages/item.tsx',

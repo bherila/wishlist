@@ -12,6 +12,7 @@ use App\Listeners\UpdateLastLoginDate;
 use App\Mail\MailTransports;
 use App\Push\MinishlinkTransport;
 use App\Push\WebPushTransport;
+use App\Support\AdminNavigation;
 use App\Support\RateLimits;
 use Bherila\GenAiLaravel\Contracts\CompletionDelivery;
 use Bherila\GenAiLaravel\Contracts\MailboxAccessResolver;
@@ -85,6 +86,7 @@ class AppServiceProvider extends ServiceProvider
                 'url' => $app['url'],
                 'current' => rtrim($app['url'], '/') === $self,
             ], ProviderApplications::forRequest($request)) : []);
+            $view->with('adminSettingsUrl', app(AdminNavigation::class)->visible($request) ? route('admin.settings') : null);
         });
         MailTransports::register();
 

@@ -151,6 +151,29 @@ controller; [docs/IDENTITY.md](docs/IDENTITY.md)). What that trusts the provider
   mailbox's owner, over an MCP token with `claims:write`, and only while they are still a guest
   of the item's list; it is asked again on every claim, renewal and completion.
 
+## Code mode (MCP `execute_code`)
+
+An agent's JavaScript runs on this server, so its isolation is the security boundary:
+
+- **QuickJS in WebAssembly, in a fresh node process per run** (`CodeSandbox`,
+  `resources/sandbox/runner.ts`). The code sees plain ECMAScript and an `api` object: no
+  `require`, modules, `fetch`, timers, filesystem or `process`. Escaping needs a QuickJS or
+  WebAssembly engine bug; the outer layers limit what such a bug reaches.
+- **The process holds nothing worth taking.** It starts with an empty environment (only
+  `LANG`), so none of the `.env` secrets, and node's permission model (`--permission`) lets it
+  read only the runner file and refuses child processes, workers and native addons. It still has
+  node's network stack; the permission model does not cover sockets.
+- **Only reads, as the caller.** Each `api.*` call comes back to PHP and runs exactly as
+  `call_operation` would: an operation this connection may use, read-only, through its own
+  route, with its output checked against its schema. Writes stay separate tools for the client
+  to confirm, and the owner-blind projections apply to what the code reads.
+- **Bounded.** 2 s of sandbox CPU, 10 s wall clock, 64 MB of WebAssembly memory (a fixed
+  `WebAssembly.Memory`: QuickJS's own limit counts allocations, not bytes, on this build),
+  a 256 KB QuickJS stack, 50 operation calls, 200 KB of result and 20 KB of console output per
+  run (`config/agent_api.php`). Each run holds one PHP-FPM worker for its duration.
+- **Off switch:** `MCP_CODE_EXECUTION_ENABLED=false` unlists the tool; it is also unlisted when
+  node or the built runner is missing.
+
 ## Optional provider-administrator owner setup
 
 `WISHLIST_PROVIDER_ADMINISTRATION_ENABLED=true` explicitly trusts active administrators
@@ -174,3 +197,12 @@ create provider identities, claim gifts or read family-only conversations. Reads
 write results use the owner projection. Every successful setup write records the
 actual administrator, target owner and operation in `list_events` in the same
 transaction; an audit failure rolls back the change.
+
+**Deployment settings** (`/admin/settings`, `admin.settings.get`) show the same administrators
+the `.env` keys and what they add up to. A value is shown only when its name is a recognised
+setting (`_ENABLED`, `_URL`, `_MODEL`, ...) that does not mention a key, secret, password, token
+and the like, and the value itself does not look like a credential (a URL with a user or a query,
+a long mixed-case alphanumeric run, `base64:`, a PEM block); every other key is reported only as
+set or not set (`DeploymentSettings::showable`, tested in `AdminSettingsTest`). The account menu's
+link to the page is cached in the session for ten minutes so ordinary page loads do not ask the
+provider; the page and the operation ask it on every request.
