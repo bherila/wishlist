@@ -10,7 +10,8 @@ use Illuminate\Support\Collection;
 
 /**
  * Who should hear about a message, computed at send time: the item's current followers who are
- * still active members allowed to read its audience, minus the author and muted followers.
+ * still active members allowed to read its audience, minus the author, muted followers and
+ * disabled accounts (User::canLogin(), as the mail side's ListFollowerDirectory checks).
  * Owners never receive a `guests` message. Mail and push both use this.
  */
 final class MessageRecipients
@@ -43,6 +44,8 @@ final class MessageRecipients
                 ->where('role', MemberRole::Owner->value)->whereNotNull('user_id')->pluck('user_id')
             : collect();
 
-        return User::query()->whereIn('id', $memberIds)->whereNotIn('id', $ownerIds)->orderBy('id')->get()->values();
+        return User::query()->whereIn('id', $memberIds)->whereNotIn('id', $ownerIds)->orderBy('id')->get()
+            ->filter(fn (User $user): bool => $user->canLogin())
+            ->values();
     }
 }

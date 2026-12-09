@@ -10,6 +10,8 @@ use App\Models\NotificationPreference;
 use App\Push\SendsPush;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Queue;
+use RuntimeException;
+use Tests\Support\FailOnceMailFake;
 use Tests\Support\RecordingPushTransport;
 
 /** ItemAdded → a delayed digest to guests who turned on "new items on shared lists". */
@@ -66,5 +68,41 @@ final class NewItemsAnnouncementTest extends WiringTestCase
         app(CreateItem::class)->handle($this->owner, $this->list, ['name' => 'Kettle']);
 
         Mail::assertNothingQueued();
+    }
+
+    public function test_a_digest_that_fails_part_way_tells_the_rest_on_retry_and_nobody_twice(): void
+    {
+        $push = RecordingPushTransport::install($this->app, $this->guest, $this->otherGuest);
+        foreach ([$this->guest, $this->otherGuest] as $user) {
+            NotificationPreference::forUser($user)->forceFill(['new_items_email' => true, 'new_items_push' => true])->save();
+        }
+        Queue::fake([AnnounceNewItems::class]);
+        app(CreateItem::class)->handle($this->owner, $this->list, ['name' => 'Kettle']);
+
+        // The mailer fails on the second guest's mail, once: the first guest has had theirs.
+        FailOnceMailFake::install('gary@example.test');
+
+        try {
+            (new AnnounceNewItems($this->list->id))->handle(app(SendsPush::class));
+            $this->fail('The digest should have failed part-way.');
+        } catch (RuntimeException) {
+        }
+        Mail::assertQueued(NewItemsMail::class, fn (NewItemsMail $m): bool => $m->hasTo('gwen@example.test'));
+        Mail::assertNotQueued(NewItemsMail::class, fn (NewItemsMail $m): bool => $m->hasTo('gary@example.test'));
+
+        // The retry (the queue runs the job again) reaches the guest who was missed, with the same
+        // items, and does not mail or push the first guest again.
+        (new AnnounceNewItems($this->list->id))->handle(app(SendsPush::class));
+        Mail::assertQueued(NewItemsMail::class, fn (NewItemsMail $m): bool => $m->hasTo('gary@example.test')
+            && $m->data->itemNames === ['Dutch oven', 'Kettle']);
+        Mail::assertQueued(NewItemsMail::class, 2);
+        $this->assertCount(1, Mail::queued(NewItemsMail::class, fn (NewItemsMail $m): bool => $m->hasTo('gwen@example.test')));
+        $this->assertCount(1, $push->to($this->guest));
+        $this->assertCount(1, $push->to($this->otherGuest));
+
+        // A third run has nothing left to say to anyone.
+        (new AnnounceNewItems($this->list->id))->handle(app(SendsPush::class));
+        Mail::assertQueued(NewItemsMail::class, 2);
+        $this->assertCount(1, $push->to($this->guest));
     }
 }
