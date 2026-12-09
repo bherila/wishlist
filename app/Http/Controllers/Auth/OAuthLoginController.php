@@ -8,6 +8,7 @@ use BWH\Auth\Http\Controllers\RelyingPartyLoginController;
 use BWH\Auth\OAuth\OAuthIdentity;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Http\Request;
+use Symfony\Component\HttpFoundation\Response;
 
 /**
  * Sign-in, callback and sign-out through the shared identity provider. The package's
@@ -37,5 +38,20 @@ final class OAuthLoginController extends RelyingPartyLoginController
         }
 
         app(ApplyPendingInvitations::class)->handle($account, $identity->email);
+    }
+
+    /**
+     * Still a 403 with nothing written and no session, but one that tells the person what to
+     * do: an account an administrator created at the provider starts with an unproven address,
+     * and a bare "Forbidden" gave them no way forward.
+     */
+    protected function unverifiedEmailResponse(Request $request, OAuthIdentity $identity): Response
+    {
+        $base = config('bherila-auth.oauth_client.base_url');
+
+        return response()->view('auth.unverified-email', [
+            'email' => $identity->email,
+            'resetUrl' => is_string($base) && $base !== '' ? rtrim($base, '/').'/forgot-password' : null,
+        ], 403)->header('Cache-Control', 'private, no-store');
     }
 }

@@ -5,15 +5,16 @@ namespace App\Domain\Lists\Actions;
 use App\Domain\Lists\Events\MemberRemoved;
 use App\Domain\Lists\ListEventType;
 use App\Domain\Lists\ListViewer;
+use App\Domain\Lists\OwnerContinuity;
 use App\Models\ListEvent;
 use App\Models\ListMember;
 use App\Models\User;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Validation\ValidationException;
 
 /**
- * members.remove: owners only. The last active owner bound to an account cannot be removed. The member's claims stay
+ * members.remove: owners only. The last active owner bound to an account cannot be removed
+ * (OwnerContinuity). The member's claims stay
  * (they may already have bought the gift); MemberRemoved lets the mail stream rotate their
  * reply tokens.
  */
@@ -29,19 +30,7 @@ final class RemoveMember
         }
 
         DB::transaction(function () use ($actor, $list, $member): void {
-            // Only another active owner bound to an account keeps the list owned: a pending
-            // owner invitation cannot sign in to manage it. Removing a pending owner row never
-            // takes away the list's last owner, so it is always allowed.
-            if ($member->isOwner() && $member->user_id !== null) {
-                $otherOwners = $list->owners()
-                    ->whereNotNull('user_id')
-                    ->whereKeyNot($member->id)
-                    ->lockForUpdate()
-                    ->count();
-                if ($otherOwners === 0) {
-                    throw ValidationException::withMessages(['member' => 'A list needs at least one owner.']);
-                }
-            }
+            OwnerContinuity::assertNotLastOwner($member);
             $member->removed_at = now();
             $member->save();
             ListEvent::record(ListEventType::MemberRemoved, $list->id, $actor, memberId: $member->id);

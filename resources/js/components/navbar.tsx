@@ -1,4 +1,4 @@
-import { Bell, Gift, Laptop, LayoutGrid, LogOut, Moon, Plus, Sun } from 'lucide-react';
+import { Bell, Bot, Gift, Laptop, LayoutGrid, LogOut, Moon, Plus, Settings, Sun } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
 import type { SwitcherApp } from '@/api/types';
@@ -7,6 +7,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuGroup,
+  DropdownMenuGroupLabel,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
@@ -15,6 +16,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
+import { AgentSetupDialog } from '@/wishlist/AgentSetupDialog';
 import { initials } from '@/wishlist/format';
 import { InstallPromptSlot } from '@/wishlist/InstallPromptSlot';
 
@@ -29,6 +31,8 @@ interface NavbarProps {
   apps?: SwitcherApp[];
   /** The notification settings page. */
   notificationsUrl?: string;
+  /** The admin settings page, for a provider administrator; null hides the link. */
+  adminSettingsUrl?: string | null;
   currentPath?: string;
 }
 
@@ -114,9 +118,11 @@ export default function Navbar({
   userName = null,
   apps = [],
   notificationsUrl = '/settings/notifications',
+  adminSettingsUrl = null,
   currentPath = typeof window !== 'undefined' ? window.location.pathname : '/',
 }: NavbarProps) {
   const [theme, setTheme] = useTheme();
+  const [agentSetupOpen, setAgentSetupOpen] = useState(false);
   const signOutForm = useRef<HTMLFormElement | null>(null);
 
   return (
@@ -161,18 +167,20 @@ export default function Navbar({
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align='end' className='min-w-60'>
-                <DropdownMenuLabel>Family apps</DropdownMenuLabel>
-                {apps.map((app) => (
-                  <DropdownMenuItem key={app.url} asChild>
-                    <a href={app.url} className='flex min-h-11 flex-col items-start gap-0 text-foreground no-underline hover:no-underline'>
-                      <span className='font-medium'>
-                        {app.name}
-                        {app.current ? <span className='ml-1.5 text-xs text-muted-foreground'>(this app)</span> : null}
-                      </span>
-                      {app.description ? <span className='text-xs text-muted-foreground'>{app.description}</span> : null}
-                    </a>
-                  </DropdownMenuItem>
-                ))}
+                <DropdownMenuGroup>
+                  <DropdownMenuGroupLabel>Family apps</DropdownMenuGroupLabel>
+                  {apps.map((app) => (
+                    <DropdownMenuItem key={app.url} asChild>
+                      <a href={app.url} className='flex min-h-11 flex-col items-start gap-0 text-foreground no-underline hover:no-underline'>
+                        <span className='font-medium'>
+                          {app.name}
+                          {app.current ? <span className='ml-1.5 text-xs text-muted-foreground'>(this app)</span> : null}
+                        </span>
+                        {app.description ? <span className='text-xs text-muted-foreground'>{app.description}</span> : null}
+                      </a>
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuGroup>
               </DropdownMenuContent>
             </DropdownMenu>
           ) : null}
@@ -190,17 +198,29 @@ export default function Navbar({
             <DropdownMenuContent align='end' className='min-w-60'>
               {userName ? <DropdownMenuLabel>{userName}</DropdownMenuLabel> : null}
               <DropdownMenuGroup>
+                <DropdownMenuItem className='min-h-11' onClick={() => setAgentSetupOpen(true)}>
+                  <Bot aria-hidden='true' />
+                  AI Agent
+                </DropdownMenuItem>
                 <DropdownMenuItem asChild>
                   <a href={notificationsUrl} className='min-h-11 text-foreground no-underline hover:no-underline'>
                     <Bell aria-hidden='true' />
                     Notifications
                   </a>
                 </DropdownMenuItem>
+                {adminSettingsUrl ? (
+                  <DropdownMenuItem asChild>
+                    <a href={adminSettingsUrl} className='min-h-11 text-foreground no-underline hover:no-underline'>
+                      <Settings aria-hidden='true' />
+                      Admin settings
+                    </a>
+                  </DropdownMenuItem>
+                ) : null}
                 <InstallPromptSlot variant='menu' />
               </DropdownMenuGroup>
               <DropdownMenuSeparator />
-              <DropdownMenuLabel className='text-xs font-normal text-muted-foreground'>Appearance</DropdownMenuLabel>
               <DropdownMenuRadioGroup value={theme} onValueChange={(v: unknown) => setTheme(v as ThemeMode)}>
+                <DropdownMenuGroupLabel className='text-xs font-normal text-muted-foreground'>Appearance</DropdownMenuGroupLabel>
                 {THEMES.map(({ value, label, Icon }) => (
                   <DropdownMenuRadioItem key={value} value={value} className='min-h-11'>
                     <Icon aria-hidden='true' />
@@ -215,6 +235,7 @@ export default function Navbar({
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
+          {agentSetupOpen ? <AgentSetupDialog onClose={() => setAgentSetupOpen(false)} /> : null}
           <form ref={signOutForm} method='post' action={signOutUrl} className='hidden'>
             <input type='hidden' name='_token' value={csrfToken} />
           </form>

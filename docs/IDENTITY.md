@@ -206,3 +206,58 @@ example `https://app.example.test/auth`), and the deploy runs the provider's mig
 (`run-auth-manager-migrations: true` on the deploy action). An embedded instance can later
 move to a standalone deployment with its accounts intact. Prefer a standalone instance unless
 there is a reason not to: one deploy then carries both the application and everyone's sign-in.
+
+## Agent OAuth consent and browser redirects
+
+The agent authorization server is separate from provider sign-in: the provider authenticates a
+person, then this application issues the agent's scoped, resource-bound credential.
+
+Chromium checks `form-action` across the redirects after the consent form submits. A blanket
+`form-action 'self'` lets approval issue a code but blocks the browser from returning it to an
+external client. `OAuthConsentRedirect` captures the selected callback only when Passport renders
+its validated consent view. The CSP preset admits that callback's origin for form submission on
+that page alone; unrelated pages retain their policy. It uses the same redirect validator as
+Passport, including native loopback port changes. Callback query values, codes and state are never
+included in the policy, and registration, PKCE, scope and REST/MCP audience checks remain in force.
+
+`OAuthConsentPolicyTest` covers the allowlist boundary. The hosted Chromium tests follow real
+approval and cancellation across origins; approval then exchanges the code, connects to MCP,
+refreshes, and verifies that the MCP token cannot open the REST resource. They use ephemeral keys
+and a disposable SQLite database, and serve the synthetic callback from a second loopback origin.
+
+## Optional administrative owner setup through MCP
+
+An operator may explicitly opt in to trusting every current administrator of the
+configured provider for Wishlist owner setup. Set
+`WISHLIST_PROVIDER_ADMINISTRATION_ENABLED=true` and have the provider operator allow
+this application's exact static client ID in
+`AUTH_MANAGER_PROVIDER_AUTHORITY_CLIENTS`. Both switches are required; ordinary
+provider sign-in grants do not turn this on.
+
+After an administrator authenticates an MCP connection, its discovery and instructions
+include owner-setup tools. Start with `admin_users_search`, confirm the returned person,
+and use `admin_lists_list` / `admin_lists_get` to choose a list, or `admin_lists_create`
+to create one owned by that person. `admin_items_create`, `admin_items_update`,
+`admin_items_delete`, `admin_items_reorder` and `admin_lists_update` handle setup.
+`admin.members.list` (a read, so through `call_operation`) shows who is on a list the named person owns, with member ids and
+roles; `admin_members_update` makes a member a co-owner or a guest (never refused because of
+claims, which would reveal them; the last owner cannot become a guest). The server operator can do the
+same from a shell with `php artisan lists:members {list} [show|invite|role]`, which runs
+the same actions as the list's owner and audits as a console run, or as `--admin=<email>`.
+`admin_members_invite` invites people to a list the named person owns, as that person,
+as guests or (`role: owner`) co-owners:
+the invitation email, the provider sign-up, the daily invitation limits and the list's
+history name the owner, and the audit names the administrator too. It needs the
+`members:write` scope. An administrator who is not on a list and calls the ordinary
+`members_invite` on it gets a 403 that points here; anyone else not on a list still
+gets a 404, so the list's existence is never confirmed to them.
+Read tools in core listing mode are reached through `search_operations` and
+`call_operation` (or `execute_code`, which chains them in one script), as with other reads. Write tools are separate so clients can request
+confirmation. Connections need the appropriate list read/write or members:write OAuth scope.
+
+Only existing local accounts with an active provider binding may be selected. The
+administrator is not added as an owner or guest. Existing lists require the named
+person to be an owner, and results hide claims and family-only messages. Writes audit
+the real administrator and the owner. Disconnect/reconnect or refresh your client's
+tool list if it cached discovery before the feature was enabled. Provider authority
+is checked again on subsequent requests, so a cached tool cannot preserve removed access.

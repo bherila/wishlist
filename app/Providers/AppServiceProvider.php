@@ -5,11 +5,17 @@ namespace App\Providers;
 use App\Api\V1\Auth\ApiPrincipalResolver;
 use App\Api\V1\Auth\InternalApiDispatch;
 use App\Api\V1\Operations;
+use App\Csp\OAuthConsentRedirect;
+use App\Domain\Lists\DuplicateCheck\DuplicateCheckDelivery;
+use App\Domain\Lists\DuplicateCheck\DuplicateCheckMailboxAccess;
 use App\Listeners\UpdateLastLoginDate;
 use App\Mail\MailTransports;
 use App\Push\MinishlinkTransport;
 use App\Push\WebPushTransport;
+use App\Support\AdminNavigation;
 use App\Support\RateLimits;
+use Bherila\GenAiLaravel\Contracts\CompletionDelivery;
+use Bherila\GenAiLaravel\Contracts\MailboxAccessResolver;
 use Bherila\McpLaravelBridge\Capabilities\Availability;
 use Bherila\McpLaravelBridge\Capabilities\ConfigDeploymentFlags;
 use Bherila\McpLaravelBridge\Capabilities\OperationRegistry;
@@ -33,6 +39,13 @@ class AppServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->bind(WebPushTransport::class, MinishlinkTransport::class);
+
+        // The duplicate check's mailbox fallback (config/duplicate_check.php): a guest's own AI
+        // client drains it through Wishlist's MCP server, so the package's own REST routes and
+        // standalone server stay off; its requests carry no attachments to download.
+        $this->app->bind(MailboxAccessResolver::class, DuplicateCheckMailboxAccess::class);
+        $this->app->bind(CompletionDelivery::class, DuplicateCheckDelivery::class);
+        config(['genai.mcp.rest.enabled' => false, 'genai.mcp.server.enabled' => false]);
 
         // The agent API: one operation registry, from which the /api/v1 routes, the
         // OpenAPI document, the MCP tools and the TypeScript client are derived.
@@ -60,6 +73,7 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         RateLimits::register();
+        View::composer('bherila-auth::oauth.authorize', OAuthConsentRedirect::class);
         OperationRoutes::macro();
 
         // The app switcher: the applications the provider listed at sign-in, kept in the
@@ -72,6 +86,7 @@ class AppServiceProvider extends ServiceProvider
                 'url' => $app['url'],
                 'current' => rtrim($app['url'], '/') === $self,
             ], ProviderApplications::forRequest($request)) : []);
+            $view->with('adminSettingsUrl', app(AdminNavigation::class)->visible($request) ? route('admin.settings') : null);
         });
         MailTransports::register();
 

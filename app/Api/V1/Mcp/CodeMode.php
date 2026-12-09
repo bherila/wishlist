@@ -17,6 +17,12 @@ use Bherila\McpLaravelBridge\Capabilities\OperationRegistry;
  * are never run through call_operation, so a client can show each write's own
  * annotations and ask before it runs.
  *
+ * execute_code goes one step further (Cloudflare's "code mode"): the agent writes JavaScript
+ * that calls the reads as `api.<tool>(input)`, typed by search_operations' declarations, and
+ * gets back only what the code returns, so chaining ten reads is one round trip and none of
+ * the intermediate results passes through the model. It runs in a sandbox ({@see CodeSandbox})
+ * and reaches reads only, under the same checks as call_operation.
+ *
  * MCP_TOOL_LISTING=full lists every operation as its own tool as well.
  */
 final class CodeMode
@@ -24,6 +30,8 @@ final class CodeMode
     public const string SEARCH = 'search_operations';
 
     public const string CALL = 'call_operation';
+
+    public const string EXECUTE = 'execute_code';
 
     public const int MAX_LIMIT = 20;
 
@@ -140,5 +148,24 @@ final class CodeMode
             'fields' => ['anyOf' => [Schema::list(Schema::string(100), self::MAX_FIELDS), ['type' => 'null']]],
             'missing_fields' => Schema::list(Schema::string(100), self::MAX_FIELDS, 'Requested fields the result does not have.'),
         ], ['operation', 'result', 'fields', 'missing_fields']);
+    }
+
+    /** @return array<string, mixed> */
+    public static function executeInput(): array
+    {
+        return Schema::object([
+            'code' => Schema::string((int) config('agent_api.code_execution.max_code_chars', 20_000), 'JavaScript: the body of an async function, or an async arrow function. Call reads as `await api.<tool>(input)` (for example `api.lists_list({})`), typed as search_operations declares them; `await api.call(name, input)` takes an operation name. `return` the JSON value you want back; console.log lines come back too. No network, timers, modules or filesystem; writes are not reachable.', min: 1),
+        ], ['code']);
+    }
+
+    /** @return array<string, mixed> */
+    public static function executeOutput(): array
+    {
+        return Schema::object([
+            'result' => ['description' => 'What the code returned, as JSON (null when it returned nothing).'],
+            'logs' => Schema::list(Schema::string(20_000), 10_000, 'console.log output, one entry per call.'),
+            'logs_truncated' => Schema::boolean(),
+            'calls' => Schema::integer('How many operations the code called.'),
+        ], ['result', 'logs', 'logs_truncated', 'calls']);
     }
 }

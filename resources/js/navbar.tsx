@@ -20,6 +20,7 @@ if (mount) {
   const signOutUrl = mount.getAttribute('data-sign-out-url') || '/logout';
   const userName = mount.getAttribute('data-user-name') || null;
   const apps = parseApps(mount.getAttribute('data-apps'));
+  const adminSettingsUrl = mount.getAttribute('data-admin-settings-url') || null;
   const csrfToken = document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '';
   createRoot(mount).render(
     <Navbar
@@ -29,6 +30,7 @@ if (mount) {
       csrfToken={csrfToken}
       userName={userName}
       apps={apps}
+      adminSettingsUrl={adminSettingsUrl}
     />,
   );
 }

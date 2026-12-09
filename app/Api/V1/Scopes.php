@@ -18,9 +18,9 @@ final class Scopes
 
     private const array DESCRIPTIONS = [
         self::MCP_USE => 'Connect an AI assistant to Wishlist through MCP.',
-        'lists:read' => 'See your lists, the lists shared with you, their items and conversations.',
-        'lists:write' => 'Create, edit and archive your lists and their items.',
-        'claims:write' => 'Claim items on lists shared with you, and put them back.',
+        'lists:read' => 'See lists, items and conversations you are authorized to access.',
+        'lists:write' => 'Create, edit and archive wishlists and items you are authorized to manage.',
+        'claims:write' => 'Claim items on lists shared with you, put them back, mark them done, record other gifts and check them for duplicates.',
         'messages:write' => 'Post messages in item conversations.',
         'members:read' => 'See who is on your lists, and suggest people to invite.',
         'members:write' => 'Invite people to your lists, resend invitations and remove members.',

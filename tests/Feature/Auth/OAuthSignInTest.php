@@ -178,6 +178,22 @@ final class OAuthSignInTest extends TestCase
         $this->assertSame(0, User::query()->count());
     }
 
+    public function test_an_unproven_address_is_told_how_to_confirm_it_and_sign_in_again(): void
+    {
+        $this->fakeProvider('subject-9', 'Admin Created', 'new-family@example.test', verified: null);
+
+        $this->returnFromProvider()
+            ->assertForbidden()
+            ->assertHeader('Cache-Control', 'no-store, private')
+            ->assertSee('Confirm your email address first')
+            ->assertSee('new-family@example.test')
+            ->assertSee('href="https://id.example.test/forgot-password"', false)
+            ->assertSee('href="'.route('oauth.redirect').'"', false);
+
+        $this->assertGuest();
+        $this->assertSame(0, User::query()->count());
+    }
+
     public function test_signing_out_ends_the_session_at_the_provider(): void
     {
         $user = User::factory()->create();

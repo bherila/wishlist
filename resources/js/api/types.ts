@@ -119,6 +119,8 @@ export interface Claim {
   created_at: IsoDateTime;
   /** True when this claim is the viewer's own. */
   mine: boolean;
+  /** Marked done: bought, wrapped or given. */
+  done: boolean;
 }
 
 export interface GuestItem extends OwnerItem {
@@ -127,6 +129,8 @@ export interface GuestItem extends OwnerItem {
   available: number;
   /** Units the viewer has claimed (0 when none). */
   my_claim_quantity: number;
+  /** The viewer marked their claim done. */
+  my_claim_done: boolean;
   /** All messages in both audiences. */
   message_count: number;
 }
@@ -141,6 +145,73 @@ export interface OwnerList extends ListBase {
 export interface GuestList extends ListBase {
   role: 'guest';
   items: GuestItem[];
+  /** Other gifts guests got the owner that are not on the list. */
+  gifts: Gift[];
+  /** Items that may be one of those gifts, waiting for the giver. */
+  gift_matches: GiftMatch[];
+}
+
+export interface GiftMatch {
+  id: Ulid;
+  gift_id: Ulid;
+  item_id: Ulid;
+  /** `check`: the duplicate check; `guest`: a guest or their agent. */
+  source: 'check' | 'guest';
+  reason: string | null;
+  dismissed: boolean;
+  created_at: IsoDateTime;
+}
+
+/** Something a guest got the owner that is not on the list. Guests only. */
+export interface Gift {
+  id: Ulid;
+  name: string;
+  notes: string | null;
+  user: Person;
+  /** The viewer recorded it. */
+  mine: boolean;
+  created_at: IsoDateTime;
+}
+
+export type AiProvider = 'anthropic' | 'gemini' | 'bedrock';
+
+/** `admin.settings.get`: one environment setting. `value` is null when it is hidden or not set. */
+export interface DeploymentSetting {
+  key: string;
+  set: boolean;
+  value: string | null;
+  hidden: boolean;
+  in_file: boolean;
+}
+
+/** `admin.settings.get`: the deployment's settings for an administrator, never its secrets. */
+export interface DeploymentSettings {
+  release: { id: string | null; commit: string | null; created_at: string | null } | null;
+  runtime: { php: string; laravel: string; environment: string; debug: boolean; config_cached: boolean; env_file: boolean };
+  features: { name: string; status: 'on' | 'off' | 'partial'; detail: string }[];
+  settings: DeploymentSetting[];
+}
+
+/** `ai_key.get`: your own model key for the duplicate check. The key itself is never returned. */
+export interface AiKeyStatus {
+  configured: boolean;
+  provider: AiProvider | null;
+  model: string | null;
+  region: string | null;
+  key_ends_with: string | null;
+  updated_at: IsoDateTime | null;
+}
+
+export interface AiKeyInput {
+  provider: AiProvider;
+  api_key: string;
+  model?: string | null;
+  region?: string | null;
+}
+
+export interface GiftInput {
+  name: string;
+  notes?: string | null;
 }
 
 export type ListDetail = OwnerList | GuestList;

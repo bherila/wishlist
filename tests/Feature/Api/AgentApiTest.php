@@ -39,6 +39,9 @@ final class AgentApiTest extends TestCase
         'api.v1.mcp.preflight' => 'CORS preflight for the MCP endpoint.',
     ];
 
+    /** Guest-only operations: an owner is refused (403/422), never answered. */
+    private const array OWNER_REFUSED = ['claims.claim', 'claims.update', 'claims.release', 'gifts.create', 'gifts.update', 'gifts.delete', 'gifts.matches.create', 'gifts.matches.dismiss', 'gifts.link'];
+
     private const string PROTOCOL_VERSION = '2025-06-18';
 
     #[Test]
@@ -49,10 +52,13 @@ final class AgentApiTest extends TestCase
 
         $ids = array_map(static fn ($operation): string => $operation->id, $registry->all());
         $this->assertSame([
-            'context.get', 'lists.list', 'lists.get', 'lists.create', 'lists.update', 'lists.archive',
+            'context.get',
+            'admin.users.search', 'admin.lists.list', 'admin.lists.get', 'admin.lists.create', 'admin.lists.update',
+            'admin.items.create', 'admin.items.update', 'admin.items.delete', 'admin.items.reorder', 'admin.members.list', 'admin.members.invite', 'admin.members.update', 'admin.settings.get',
+            'lists.list', 'lists.get', 'lists.create', 'lists.update', 'lists.archive',
             'items.create', 'items.update', 'items.delete', 'items.reorder', 'items.follow', 'items.unfollow',
-            'claims.claim', 'claims.release', 'messages.list', 'messages.post', 'members.list', 'members.invite', 'members.resend', 'members.remove',
-            'invites.suggest', 'notifications.preferences.get', 'notifications.preferences.update',
+            'claims.claim', 'claims.update', 'claims.release', 'gifts.create', 'gifts.update', 'gifts.delete', 'gifts.matches.create', 'gifts.matches.dismiss', 'gifts.link', 'messages.list', 'messages.post', 'members.list', 'members.invite', 'members.resend', 'members.update', 'members.remove',
+            'invites.suggest', 'ai_key.get', 'ai_key.update', 'ai_key.delete', 'notifications.preferences.get', 'notifications.preferences.update',
             'push.subscriptions.create', 'push.subscriptions.delete',
         ], $ids);
 
@@ -174,7 +180,8 @@ final class AgentApiTest extends TestCase
             }
         }
         $ids = array_map(static fn ($operation): string => $operation->id, app(OperationRegistry::class)->all());
-        $this->assertEqualsCanonicalizing($ids, $seen);
+        $this->assertEqualsCanonicalizing(array_values(array_filter($ids, static fn (string $id): bool => ! str_starts_with($id, 'admin.'))), $seen);
+        $this->assertStringNotContainsString('/admin/', (string) json_encode($document));
 
         // Valid JSON, no host-specific literal beyond the configured application URL.
         $this->assertJson((string) json_encode($document));
@@ -263,7 +270,7 @@ final class AgentApiTest extends TestCase
                     $f = CensusFixture::seed();
                     $response = ApiSurfaces::call($this, $role === 'owner' ? $f->owner : $f->guest, $id, $f);
                     $status = $response->getStatusCode();
-                    $refusal = in_array($status, [403, 422], true) && in_array($id, $role === 'owner' ? ['claims.claim', 'claims.release'] : self::GUEST_REFUSED, true);
+                    $refusal = in_array($status, [403, 422], true) && in_array($id, $role === 'owner' ? self::OWNER_REFUSED : self::GUEST_REFUSED, true);
                     if (! $refusal) {
                         if ($status >= 300) {
                             $failures[] = "{$role} {$id}: HTTP {$status} ".mb_substr((string) $response->getContent(), 0, 300);
@@ -287,7 +294,7 @@ final class AgentApiTest extends TestCase
     /** Operations a guest is refused: they are the owners'. */
     private const array GUEST_REFUSED = [
         'lists.update', 'lists.archive', 'items.create', 'items.update', 'items.delete', 'items.reorder',
-        'members.invite', 'members.resend', 'members.remove', 'invites.suggest',
+        'members.invite', 'members.resend', 'members.update', 'members.remove', 'invites.suggest',
     ];
 
     #[Test]

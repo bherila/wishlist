@@ -192,13 +192,15 @@ Two values deserve specific care:
 
 ## Deployment
 
-`.github/workflows/deploy.yml` deploys to a cPanel account on every push to `main`, after
-the test job passes, using the shared atomic deploy action. It is **off until you opt in**
-with the `DEPLOY_ENABLED` variable, so the template itself never deploys.
+`.github/workflows/deploy.yml` deploys to a dedicated account on a plain Linux host (nginx
+and the account's own PHP-FPM pool) on every push to `main`, after the test job passes,
+using the shared atomic deploy action. It is **off until you opt in** with the
+`DEPLOY_ENABLED` variable.
 
-[.github/workflows/README.md](.github/workflows/README.md) covers the one-time setup, the
-secrets and variables, the `.env` keys a deploy requires, and the scheduler and queue worker
-cron lines the action installs. Two rules worth knowing up front:
+[.github/workflows/README.md](.github/workflows/README.md) covers the host layout, the
+one-time setup, the secrets and variables, the `.env` keys a deploy requires, and the cron
+gate marker through which the deploy pauses the host's scheduler and queue worker. Two rules
+worth knowing up front:
 
 - **Migrations must be safe under the previous release.** They run before the new release
   is selected, and a failure leaves the old release in maintenance. Add defaulted columns;

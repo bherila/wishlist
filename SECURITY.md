@@ -17,9 +17,16 @@ removes any that no longer hold.
 - **The deploy host is the one whose key was pinned.** The shared deploy action connects only
   to a host whose key is in `SSH_KNOWN_HOSTS`, so it is only as trustworthy as the machine
   that captured that entry with `ssh-keyscan`.
-- **The deploy action is the code pinned in `deploy.yml`.** It runs with the deploy key, which
-  reaches every application on the account, so it is pinned to a full commit SHA rather than
-  a tag, and `DeployWorkflowTest` keeps every action in that workflow pinned the same way.
+- **The deploy key reaches only this application.** `SSH_USERNAME` is an account that owns
+  nothing but this site, and `WISHLIST_PRODUCTION_SSH_KEY` is authorized for it alone. The
+  host, not this repository, keeps that true.
+- **The web server reads only `public/`.** On the Linux host nginx runs as its own user and
+  reaches the account's files through ACLs that `scripts/deploy/grant-web-server-read.sh`
+  grants on each release: traversal of the application directory and read access to
+  `public/`, refusing any `public/` symlink that leads elsewhere. Private storage and `.env`
+  stay unreadable to it only as long as the host grants nothing broader.
+- **The deploy action is the code pinned in `deploy.yml`.** It runs with the deploy key, so it
+  is pinned to a full commit SHA rather than a tag, and `DeployWorkflowTest` keeps every action in that workflow pinned the same way.
   Moving the pin is a review of the action's diff, not a version bump.
 - **Cloud vendor bundles come from `main`.** `scripts/cloud/vendor-bundle.sh` installs a bundle
   only if it matches an immutable Actions artifact from a successful `cloud-vendor.yml` run
@@ -90,3 +97,112 @@ controller; [docs/IDENTITY.md](docs/IDENTITY.md)). What that trusts the provider
   forged `From` and their own `Authentication-Results: <id>; dmarc=pass` and skip the hold.
   Confirm the host's behaviour before setting the variable, by sending a message that
   carries a forged header and reading what arrives. Leave it unset when you cannot.
+- **Each source's authentication results are trusted separately.** `SenderCheck` reads
+  `MAIL_INBOUND_TRUSTED_AUTHSERV_ID` only in mail from sources without an id of their own,
+  and never in Brevo mail: Brevo delivers the headers the sender and earlier hops wrote,
+  so a sender could put the mailbox host's `dmarc=pass` there. Once any trusted id is set,
+  every source must authenticate, and a source with no trusted id holds every reply.
+- **The Brevo inbound token is the webhook's only credential.** Brevo signs nothing and its
+  webhooks are account-wide. `VerifyBrevoInboundToken` compares `MAIL_INBOUND_BREVO_TOKEN`
+  in constant time before reading the body, and the endpoint is a `404` while it is unset.
+  Anyone holding the token can post a message that claims any `From` and any headers, so
+  a leaked token reduces Brevo mail to what a reply token alone proves: the reply still
+  needs a live `r-<token>` address, and its `From` must match the recipient or it is held.
+  With `MAIL_INBOUND_BREVO_TRUSTED_AUTHSERV_ID` set, a token holder could also write Brevo's
+  verdict into the posted headers, so rotate a leaked token at once. Prefer the
+  `Authorization` header to `?token=`, which lands in access logs, and rotate the token
+  (application and webhook together) if it leaks. Items not addressed to an accepted reply
+  domain are dropped unrecorded, so other applications' mail on the account is not stored.
+- **`MAIL_INBOUND_BREVO_TRUSTED_AUTHSERV_ID` trusts Brevo's MX header handling, which Brevo
+  does not document.** Brevo's payload has no SPF, DKIM or DMARC result fields
+  (developers.brevo.com/docs/inbound-parse-webhooks); `Headers` is "the complete headers
+  list" of the message, which is the sender's and the earlier hops'. The variable is sound
+  only if Brevo's MX adds its own `Authentication-Results` with that authserv-id above any
+  incoming one, or removes incoming ones claiming it, and the `Headers` list keeps repeated
+  headers in order (topmost first). With it set, `dmarc=pass` means: the topmost
+  `Authentication-Results` naming Brevo's id says the `From` domain passed DMARC when Brevo's
+  MX received the message, so the domain's SPF or DKIM, aligned with `From`, vouched for the
+  sending server. It does not prove which person at that domain wrote the reply. Before
+  setting it, reply once and decode the stored message
+  (`InboundEmail::query()->latest('id')->first()->rawMessage()` in tinker) to find Brevo's
+  header; then send a reply that carries a forged
+  `Authentication-Results: <that id>; dmarc=pass` from a server the `From` domain does not
+  authorize, and confirm the stored copy shows Brevo's own failing verdict above it, or no
+  forged copy at all. Leave it unset when you cannot.
+- **A legacy reply domain keeps old reply addresses working.** Tokens carry no domain, so a
+  domain listed in `MAIL_REPLY_LEGACY_DOMAINS` resolves every unexpired token. That widens
+  nothing a token holder can do, but list only domains whose mail still reaches this
+  application, and remove each once it has drained.
+
+## The duplicate check (AI)
+
+- **What leaves the site.** A question carries one item's name, notes and link (what every guest
+  of the list sees) and one guest's other gifts, by name, notes and id. No names of people, no
+  claims, no messages. With the deployment's key it goes to that provider under the deployment's
+  account; with a guest's own key or mailbox, to the guest's own provider or client. The site
+  trusts the provider's own retention terms for that content.
+- **Owners are not told.** The answer becomes a guests-only gift match. The job runs after the
+  owner's request and swallows its own errors, so an owner's edit behaves the same whatever
+  guests have recorded (`OwnerBlindCensusTest` probes `CheckItemAgainstGifts`).
+- **Personal keys are encrypted with `APP_KEY`** (`user_ai_keys`) and never returned; rotating
+  `APP_KEY` without re-encrypting makes them unreadable, and the check then falls through to
+  the mailbox.
+- **Mailbox questions are the giver's alone.** `DuplicateCheckMailboxAccess` admits only the
+  mailbox's owner, over an MCP token with `claims:write`, and only while they are still a guest
+  of the item's list; it is asked again on every claim, renewal and completion.
+
+## Code mode (MCP `execute_code`)
+
+An agent's JavaScript runs on this server, so its isolation is the security boundary:
+
+- **QuickJS in WebAssembly, in a fresh node process per run** (`CodeSandbox`,
+  `resources/sandbox/runner.ts`). The code sees plain ECMAScript and an `api` object: no
+  `require`, modules, `fetch`, timers, filesystem or `process`. Escaping needs a QuickJS or
+  WebAssembly engine bug; the outer layers limit what such a bug reaches.
+- **The process holds nothing worth taking.** It starts with an empty environment (only
+  `LANG`), so none of the `.env` secrets, and node's permission model (`--permission`) lets it
+  read only the runner file and refuses child processes, workers and native addons. It still has
+  node's network stack; the permission model does not cover sockets.
+- **Only reads, as the caller.** Each `api.*` call comes back to PHP and runs exactly as
+  `call_operation` would: an operation this connection may use, read-only, through its own
+  route, with its output checked against its schema. Writes stay separate tools for the client
+  to confirm, and the owner-blind projections apply to what the code reads.
+- **Bounded.** 2 s of sandbox CPU, 10 s wall clock, 64 MB of WebAssembly memory (a fixed
+  `WebAssembly.Memory`: QuickJS's own limit counts allocations, not bytes, on this build),
+  a 256 KB QuickJS stack, 50 operation calls, 200 KB of result and 20 KB of console output per
+  run (`config/agent_api.php`). Each run holds one PHP-FPM worker for its duration.
+- **Off switch:** `MCP_CODE_EXECUTION_ENABLED=false` unlists the tool; it is also unlisted when
+  node or the built runner is missing.
+
+## Optional provider-administrator owner setup
+
+`WISHLIST_PROVIDER_ADMINISTRATION_ENABLED=true` explicitly trusts active administrators
+of the configured identity provider for the administrative owner-setup operations.
+The provider must opt this application's static client into the additional native
+boolean `provider_administrator` on its authenticated identity-status response.
+Authority is bound to the exact configured provider and subject and rechecked per
+HTTP request. Missing claims, invalid responses and provider failures deny access.
+No local administrator flag or email allowlist is inferred or persisted.
+
+This is an application policy opt-in, distinct from ordinary sign-in or OAuth consent.
+The credential still needs `lists:read` or `lists:write`. Administrative operations
+are omitted from public OpenAPI, ordinary users' context, tool discovery, operation
+search and generated clients. Guessing an administrative tool or REST route does
+not bypass its runtime authorization.
+
+The delegated target must be an active account at this provider and an actual owner
+of each existing list. Setup can find existing local users and create, read or edit
+owned lists and their items. It cannot impersonate arbitrary operations, grant roles,
+create provider identities, claim gifts or read family-only conversations. Reads and
+write results use the owner projection. Every successful setup write records the
+actual administrator, target owner and operation in `list_events` in the same
+transaction; an audit failure rolls back the change.
+
+**Deployment settings** (`/admin/settings`, `admin.settings.get`) show the same administrators
+the `.env` keys and what they add up to. A value is shown only when its name is a recognised
+setting (`_ENABLED`, `_URL`, `_MODEL`, ...) that does not mention a key, secret, password, token
+and the like, and the value itself does not look like a credential (a URL with a user or a query,
+a long mixed-case alphanumeric run, `base64:`, a PEM block); every other key is reported only as
+set or not set (`DeploymentSettings::showable`, tested in `AdminSettingsTest`). The account menu's
+link to the page is cached in the session for ten minutes so ordinary page loads do not ask the
+provider; the page and the operation ask it on every request.

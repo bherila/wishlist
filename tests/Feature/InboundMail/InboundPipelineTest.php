@@ -259,6 +259,37 @@ final class InboundPipelineTest extends TestCase
         $this->assertSame('unauthenticated', InboundEmail::query()->where('status', InboundStatus::Held)->value('status_reason'));
     }
 
+    public function test_the_mailbox_hosts_authserv_id_is_never_trusted_in_mail_another_source_delivered(): void
+    {
+        config(['inbound-mail.trusted_authserv_id' => 'mx.reply.example.test', 'inbound-mail.brevo.trusted_authserv_id' => null]);
+        $issued = $this->issue(Audience::Guests);
+
+        // The Gmail fixture's Authentication-Results names the mailbox host. Arriving by IMAP it
+        // is that host's verdict; arriving through Brevo it is a header the sender could write.
+        $this->assertSame(InboundStatus::Held, $this->pipeline()->process($this->fixture('gmail-reply.eml', $issued, 'brevo-1', 'brevo')));
+        $this->assertSame('unauthenticated', InboundEmail::query()->sole()->status_reason);
+        $this->assertSame([], $this->posted);
+    }
+
+    public function test_a_source_with_its_own_authserv_id_is_judged_by_that_id_alone(): void
+    {
+        config(['inbound-mail.trusted_authserv_id' => null, 'inbound-mail.brevo.trusted_authserv_id' => 'inbound.brevo.example.test']);
+        $issued = $this->issue(Audience::Guests);
+        $brevoVerdict = "Authentication-Results: inbound.brevo.example.test; spf=pass smtp.mailfrom=example.test; dmarc=pass header.from=example.test\r\n";
+
+        // Brevo's own verdict on top: posted.
+        $message = $this->fixture('apple-mail-reply.eml', $issued, 'brevo-1', 'brevo');
+        $this->assertSame(InboundStatus::Posted, $this->pipeline()->process(new InboundMessage('brevo', 'brevo-1', $brevoVerdict.$message->raw)));
+        // The mailbox host's verdict means nothing for Brevo mail, and only the topmost header
+        // with Brevo's id counts, so a forged pass below a real fail does not help.
+        $forgedBelow = "Authentication-Results: inbound.brevo.example.test; dmarc=fail header.from=example.test\r\n".$brevoVerdict;
+        $this->assertSame(InboundStatus::Held, $this->pipeline()->process($this->fixture('gmail-reply.eml', $issued, 'brevo-2', 'brevo')));
+        $this->assertSame(InboundStatus::Held, $this->pipeline()->process(new InboundMessage('brevo', 'brevo-3', $forgedBelow.str_replace('CAGmail0001', 'CAGmail0003', $this->fixture('gmail-reply.eml', $issued)->raw))));
+        // Authentication is now required everywhere, and IMAP mail has no trusted id of its own.
+        $this->assertSame(InboundStatus::Held, $this->pipeline()->process(new InboundMessage('imap', 'INBOX:4', str_replace('CAGmail0001', 'CAGmail0004', $this->fixture('gmail-reply.eml', $issued)->raw))));
+        $this->assertCount(1, $this->posted);
+    }
+
     public function test_unknown_revoked_and_missing_tokens_are_dropped(): void
     {
         $issued = $this->issue(Audience::Guests);
@@ -347,6 +378,22 @@ final class InboundPipelineTest extends TestCase
         $this->assertCount(1, $this->posted);
     }
 
+    public function test_a_reply_to_an_address_issued_on_the_previous_reply_domain_still_posts_through_imap(): void
+    {
+        config(['inbound-mail.reply_domain' => 'example.test']);
+        $issued = $this->issue(Audience::Guests);
+        $this->assertStringEndsWith('@example.test', $issued->address);
+        $raw = str_replace('r-{{TOKEN}}@reply.example.test', $issued->address, (string) file_get_contents(dirname(__DIR__, 2).'/Fixtures/InboundMail/gmail-reply.eml'));
+
+        // The reply domain moves to a subdomain served by a webhook; the old mailbox drains.
+        config(['inbound-mail.reply_domain' => 'reply.example.test', 'inbound-mail.legacy_reply_domains' => []]);
+        $this->assertSame(InboundStatus::DroppedNoToken, $this->pipeline()->process(new InboundMessage('imap', 'INBOX:1', $raw)));
+
+        config(['inbound-mail.legacy_reply_domains' => ['example.test']]);
+        $this->assertSame(InboundStatus::Posted, $this->pipeline()->process(new InboundMessage('imap', 'INBOX:2', str_replace('CAGmail0001', 'CAGmail0002', $raw))));
+        $this->assertSame(Audience::Guests, $this->postedReply(0)->audience);
+    }
+
     public function test_prune_drops_raw_messages_and_expires_held_ones(): void
     {
         $issued = $this->issue(Audience::Guests);
@@ -409,10 +456,10 @@ final class InboundPipelineTest extends TestCase
         return app(ReplyAddress::class)->issue(new ReplySubject('item', '01JITEM'), $this->pat->id, $audience);
     }
 
-    private function fixture(string $name, IssuedReplyAddress $issued, ?string $sourceId = null): InboundMessage
+    private function fixture(string $name, IssuedReplyAddress $issued, ?string $sourceId = null, string $source = 'test'): InboundMessage
     {
         $raw = (string) file_get_contents(dirname(__DIR__, 2).'/Fixtures/InboundMail/'.$name);
 
-        return new InboundMessage('test', $sourceId ?? $name, str_replace('{{TOKEN}}', $issued->token, $raw));
+        return new InboundMessage($source, $sourceId ?? $name, str_replace('{{TOKEN}}', $issued->token, $raw));
     }
 }

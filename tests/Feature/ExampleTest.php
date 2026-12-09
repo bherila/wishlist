@@ -26,6 +26,15 @@ class ExampleTest extends TestCase
         $response->assertStatus(200);
     }
 
+    public function test_signed_out_visitors_get_the_landing_page_with_a_sign_in_link(): void
+    {
+        $this->get('/')
+            ->assertOk()
+            ->assertSee('id="home"', false)
+            ->assertSee('data-login-url="'.route('login').'"', false)
+            ->assertDontSee('Welcome to Your New Project');
+    }
+
     /**
      * Test that we are using SQLite in-memory database.
      *

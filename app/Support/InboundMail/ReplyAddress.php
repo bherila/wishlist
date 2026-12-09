@@ -72,7 +72,8 @@ final class ReplyAddress
     }
 
     /**
-     * True when any of these addresses carries a token-shaped reply address for our domain.
+     * True when any of these addresses carries a token-shaped reply address on one of our
+     * accepted domains (acceptedDomains()).
      *
      * @param  iterable<string>  $addresses
      */
@@ -118,6 +119,7 @@ final class ReplyAddress
             ->update(['revoked_at' => now()]);
     }
 
+    /** The domain new reply addresses are issued on, or null when reply-by-email is off. */
     public static function domain(): ?string
     {
         $domain = config('inbound-mail.reply_domain');
@@ -125,15 +127,47 @@ final class ReplyAddress
         return is_string($domain) && trim($domain) !== '' ? strtolower(trim($domain)) : null;
     }
 
-    /** The token in an `r-<token>@<reply domain>` address, lower-cased, or null. */
+    /**
+     * Every domain an incoming reply address may be on: the current reply domain, then the
+     * legacy ones (`MAIL_REPLY_LEGACY_DOMAINS`). A token is stored as its hash alone, with no
+     * domain, so an address issued before the reply domain moved still names its lane; listing
+     * the old domain here keeps it resolving while mail to it still arrives. Nothing is issued
+     * on a legacy domain. With no current reply domain nothing resolves at all.
+     *
+     * @return list<string>
+     */
+    public static function acceptedDomains(): array
+    {
+        $current = self::domain();
+        if ($current === null) {
+            return [];
+        }
+
+        $legacy = config('inbound-mail.legacy_reply_domains', []);
+        if (is_string($legacy)) {
+            $legacy = explode(',', $legacy);
+        }
+
+        $domains = [$current];
+        foreach (is_array($legacy) ? $legacy : [] as $domain) {
+            if (is_string($domain) && trim($domain) !== '') {
+                $domains[] = strtolower(trim($domain));
+            }
+        }
+
+        return array_values(array_unique($domains));
+    }
+
+    /** The token in an `r-<token>@<accepted reply domain>` address, lower-cased, or null. */
     public static function tokenFrom(string $address): ?string
     {
-        $domain = self::domain();
-        if ($domain === null) {
+        $domains = self::acceptedDomains();
+        if ($domains === []) {
             return null;
         }
 
-        $pattern = '/^'.preg_quote(self::PREFIX, '/').'(['.self::ALPHABET.']{'.self::TOKEN_LENGTH.'})@'.preg_quote($domain, '/').'$/i';
+        $alternatives = implode('|', array_map(static fn (string $domain): string => preg_quote($domain, '/'), $domains));
+        $pattern = '/^'.preg_quote(self::PREFIX, '/').'(['.self::ALPHABET.']{'.self::TOKEN_LENGTH.'})@(?:'.$alternatives.')$/i';
 
         return preg_match($pattern, trim($address, " \t<>"), $match) === 1 ? strtolower($match[1]) : null;
     }

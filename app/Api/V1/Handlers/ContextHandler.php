@@ -23,11 +23,11 @@ final class ContextHandler extends Handler
             'via' => $principal->via,
             'scopes' => $principal->scopes,
             'available' => $report->availableIds(),
-            'withheld' => array_map(static fn ($withheld): array => [
+            'withheld' => array_values(array_map(static fn ($withheld): array => [
                 'operation' => $withheld->operationId,
                 'reason' => $withheld->reason->value,
                 'detail' => $withheld->detail,
-            ], $report->withheld),
+            ], array_filter($report->withheld, static fn ($withheld): bool => ! str_starts_with($withheld->operationId, 'admin.')))),
         ]]);
     }
 }
