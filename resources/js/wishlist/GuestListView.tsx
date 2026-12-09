@@ -10,17 +10,18 @@ import {
   availabilityLabel,
   formatEventDate,
   formatPrice,
-  formatTimestamp,
   linkDomain,
   messageLabel,
   ownerNames,
   plural,
   safeHref,
 } from './format';
+import { ItemBadges } from './ItemBadges';
+import { ItemSpecList } from './ItemSpecs';
 import { LinkedAppCard } from './LinkedAppCard';
 import { OccasionBadge } from './occasions';
 import { type GiftApi, OtherGifts } from './OtherGifts';
-import { claimedUnits, claimStatus, type ItemFilter, matchesFilter } from './projection';
+import { claimedUnits, claimStatus, type ItemFilter, type ItemSort, matchesFilter, sortItems } from './projection';
 import { errorText } from './Sheet';
 import { type ClaimApi, useGuestClaims } from './useGuestClaims';
 
@@ -56,6 +57,7 @@ export function GuestListView({ list, me, client }: GuestListViewProps) {
     }
   };
   const [filter, setFilter] = useState<ItemFilter>('all');
+  const [sort, setSort] = useState<ItemSort>('list');
   const owner = ownerNames(list.owners);
 
   const counts = useMemo(
@@ -69,7 +71,11 @@ export function GuestListView({ list, me, client }: GuestListViewProps) {
   const availableUnits = items.reduce((n, i) => n + i.available, 0);
   const totalUnits = items.reduce((n, i) => n + i.quantity, 0);
   const mine = items.filter((i) => i.my_claim_quantity > 0);
-  const visible = items.filter((i) => matchesFilter(i, filter));
+  const visible = sortItems(
+    items.filter((i) => matchesFilter(i, filter)),
+    sort,
+  );
+  const hasPriorities = items.some((i) => (i.priority ?? 'normal') !== 'normal');
   const date = formatEventDate(list.event_date);
 
   return (
@@ -98,30 +104,45 @@ export function GuestListView({ list, me, client }: GuestListViewProps) {
 
       <div className='flex flex-wrap items-start gap-7'>
         <div className='flex min-w-0 flex-[999_1_32rem] flex-col gap-4'>
-          <div role='group' aria-label='Show items' className='flex flex-wrap gap-1.5'>
-            {(
-              [
-                ['all', `All · ${counts.all}`],
-                ['available', `Available · ${counts.available}`],
-                ['claimed', `Claimed · ${counts.claimed}`],
-              ] as const
-            ).map(([value, label]) => (
-              <button
-                key={value}
-                type='button'
-                aria-pressed={filter === value}
-                onClick={() => setFilter(value)}
-                className={cn(
-                  'min-h-11 rounded-full border px-4 text-sm font-semibold transition-colors',
-                  filter === value
-                    ? 'border-inverse bg-inverse text-inverse-foreground'
-                    : 'border-input bg-card text-foreground hover:bg-accent',
-                )}
+          <div className='flex flex-wrap items-center justify-between gap-x-4 gap-y-2'>
+            <div role='group' aria-label='Show items' className='flex flex-wrap gap-1.5'>
+              {(
+                [
+                  ['all', `All · ${counts.all}`],
+                  ['available', `Available · ${counts.available}`],
+                  ['claimed', `Claimed · ${counts.claimed}`],
+                ] as const
+              ).map(([value, label]) => (
+                <button
+                  key={value}
+                  type='button'
+                  aria-pressed={filter === value}
+                  onClick={() => setFilter(value)}
+                  className={cn(
+                    'min-h-11 rounded-full border px-4 text-sm font-semibold transition-colors',
+                    filter === value
+                      ? 'border-inverse bg-inverse text-inverse-foreground'
+                      : 'border-input bg-card text-foreground hover:bg-accent',
+                  )}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <label className='inline-flex items-center gap-2 text-sm text-muted-foreground'>
+              Sort
+              <select
+                value={sort}
+                onChange={(e) => setSort(e.target.value as ItemSort)}
+                className='min-h-11 rounded-full border border-input bg-card px-3.5 text-sm font-semibold text-foreground'
               >
-                {label}
-              </button>
-            ))}
+                <option value='list'>{owner}'s order</option>
+                {hasPriorities ? <option value='priority'>Most wanted first</option> : null}
+                <option value='price'>Lowest price first</option>
+              </select>
+            </label>
           </div>
+          <p className='-mt-1 m-0 text-[13px]'>Claiming marks an item taken for everyone here except {owner}.</p>
 
           {error ? (
             <div role='alert' className='flex items-center justify-between gap-3 rounded-xl border border-destructive/40 px-4 py-3 text-sm text-destructive'>
@@ -234,7 +255,7 @@ function GuestItemCard({ item, busy, onClaim, onRelease, onDone, matches, gifts,
   return (
     <li
       className={cn(
-        'flex flex-wrap items-start gap-x-5 gap-y-4 rounded-2xl border p-4 sm:px-5.5 sm:py-5',
+        'flex flex-wrap items-start gap-x-5 gap-y-4 rounded-2xl border p-4 text-foreground sm:px-5.5 sm:py-5',
         status === 'mine' ? 'border-claimed-border bg-card' : status === 'taken' ? 'bg-muted/60' : 'bg-card',
       )}
     >
@@ -242,7 +263,9 @@ function GuestItemCard({ item, busy, onClaim, onRelease, onDone, matches, gifts,
         <div className='flex flex-wrap items-baseline gap-x-3 gap-y-1'>
           <h2 className='text-lg font-semibold'>{item.name}</h2>
           {price ? <span className='text-[15px] text-muted-foreground'>{price}</span> : null}
+          <ItemBadges item={item} className='self-center' />
         </div>
+        <ItemSpecList specs={item.specs ?? []} />
         {item.notes ? <p className='m-0 text-[15px] leading-relaxed text-foreground/80'>{item.notes}</p> : null}
 
         {multi ? (
@@ -323,22 +346,24 @@ function GuestItemCard({ item, busy, onClaim, onRelease, onDone, matches, gifts,
                   ? `You're getting ${item.my_claim_quantity}`
                   : "You're getting this"}
             </span>
-            <Button
-              variant={item.my_claim_done ? 'outline' : 'default'}
-              className='h-11 text-sm font-semibold'
-              disabled={busy}
-              aria-pressed={item.my_claim_done}
-              onClick={() => onDone(!item.my_claim_done)}
-            >
-              <PackageCheck aria-hidden='true' />
-              {item.my_claim_done ? 'Not done yet' : 'Mark as done'}
-            </Button>
-            <Button variant='outline' className='h-11 text-sm font-semibold' disabled={busy} onClick={onRelease}>
-              <Undo2 aria-hidden='true' />
-              Put it back
-            </Button>
+            <div className='grid grid-cols-2 gap-2 sm:flex sm:flex-col sm:items-stretch'>
+              <Button
+                variant={item.my_claim_done ? 'outline' : 'default'}
+                className='h-11 text-sm font-semibold'
+                disabled={busy}
+                aria-pressed={item.my_claim_done}
+                onClick={() => onDone(!item.my_claim_done)}
+              >
+                <PackageCheck aria-hidden='true' />
+                {item.my_claim_done ? 'Not done yet' : 'Mark as done'}
+              </Button>
+              <Button variant='outline' className='h-11 text-sm font-semibold' disabled={busy} onClick={onRelease}>
+                <Undo2 aria-hidden='true' />
+                Put it back
+              </Button>
+            </div>
             <span className='text-[13px] text-muted-foreground sm:text-right'>
-              {item.my_claim_done ? 'Everyone else sees you have it' : 'Done once you have bought it'}
+              {item.my_claim_done ? 'Everyone else sees you have it' : 'Mark it done once you have bought it'}
             </span>
           </>
         ) : null}
@@ -349,7 +374,6 @@ function GuestItemCard({ item, busy, onClaim, onRelease, onDone, matches, gifts,
               <Gift aria-hidden='true' />
               {multi && claimed > 0 ? "I'll get one" : "I'll get this"}
             </Button>
-            <span className='text-[13px] text-muted-foreground sm:text-right'>Marks it claimed for everyone</span>
           </>
         ) : null}
 
@@ -372,7 +396,6 @@ function ClaimedBy({ item }: { item: GuestItem }) {
         <Avatar name={first.user.name} size='sm' className='border-2 border-card' />
         {others.every((c) => c.done) ? 'Got by' : 'Claimed by'} {names}
       </span>
-      <span className='text-[13px] text-muted-foreground sm:text-right'>{formatTimestamp(first.created_at)}</span>
     </>
   );
 }

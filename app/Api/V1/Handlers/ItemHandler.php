@@ -8,11 +8,12 @@ use App\Domain\Lists\Actions\CreateItem;
 use App\Domain\Lists\Actions\DeleteItem;
 use App\Domain\Lists\Actions\ReorderItems;
 use App\Domain\Lists\Actions\SetItemMuted;
+use App\Domain\Lists\Actions\SuggestItemDetails;
 use App\Domain\Lists\Actions\UpdateItem;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
-/** items.create, items.update, items.delete, items.reorder, items.follow, items.unfollow. */
+/** items.create, items.update, items.delete, items.reorder, items.follow, items.unfollow, items.suggest_details. */
 final class ItemHandler extends Handler
 {
     public function store(Request $request, CreateItem $action): JsonResponse
@@ -51,5 +52,10 @@ final class ItemHandler extends Handler
         $action->handle($this->actor($request), $this->item($request), true);
 
         return $this->data(null);
+    }
+
+    public function suggestDetails(Request $request, SuggestItemDetails $action): JsonResponse
+    {
+        return $this->data($action->handle($this->actor($request)));
     }
 }

@@ -6,6 +6,7 @@ use App\Domain\Lists\Invitations\ProviderInvitationStatus;
 use App\Domain\Lists\ListViewer;
 use App\Domain\Lists\MemberRole;
 use App\Domain\Lists\MessageAudience;
+use App\Domain\Lists\Validation\ItemRules;
 use App\Models\Item;
 use App\Models\ItemMessage;
 use App\Models\ListMember;
@@ -55,6 +56,9 @@ class OwnerProjection implements ListProjection
             'price_estimate_cents' => $item->price_estimate_cents,
             'currency' => $item->currency,
             'notes' => $item->notes,
+            'specs' => ItemRules::present($item->specs),
+            'priority' => $item->priority,
+            'substitutes' => $item->substitutes,
             'quantity' => $item->quantity,
             'position' => $item->position,
             'created_at' => $item->created_at->toJSON(),

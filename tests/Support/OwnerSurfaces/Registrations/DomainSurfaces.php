@@ -28,6 +28,7 @@ use App\Domain\Lists\Actions\ResendInvitation;
 use App\Domain\Lists\Actions\SetItemMuted;
 use App\Domain\Lists\Actions\ShowList;
 use App\Domain\Lists\Actions\SuggestInvitees;
+use App\Domain\Lists\Actions\SuggestItemDetails;
 use App\Domain\Lists\Actions\UpdateGift;
 use App\Domain\Lists\Actions\UpdateItem;
 use App\Domain\Lists\Actions\UpdateList;
@@ -49,6 +50,7 @@ final class DomainSurfaces implements SurfaceRegistrations
             'action:ListLists' => OwnerSurface::probe(fn (F $f) => app(ListLists::class)->handle($f->owner, true), ['Census list']),
             'action:CreateItem' => OwnerSurface::probe(fn (F $f) => app(CreateItem::class)->handle($f->owner, $f->list, ['name' => 'New thing'])),
             'action:UpdateItem' => OwnerSurface::probe(fn (F $f) => app(UpdateItem::class)->handle($f->owner, $f->claimedItem, ['name' => 'Renamed teapot', 'quantity' => 2]), ['Renamed teapot']),
+            'action:SuggestItemDetails' => OwnerSurface::probe(fn (F $f) => app(SuggestItemDetails::class)->handle($f->owner)),
             'action:DeleteItem' => OwnerSurface::probe(fn (F $f) => app(DeleteItem::class)->handle($f->owner, $f->claimedItem)),
             'action:ReorderItems' => OwnerSurface::probe(fn (F $f) => app(ReorderItems::class)->handle($f->owner, $f->list, ['item_ids' => [$f->overClaimedItem->id, $f->plainItem->id, $f->partialItem->id, $f->claimedItem->id]]), [F::CANARY_ITEM]),
             'action:ClaimItem' => OwnerSurface::refused(fn (F $f) => app(ClaimItem::class)->handle($f->owner, $f->plainItem), 'Claims are for guests; an owner gets a 403.'),
