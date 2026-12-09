@@ -14,6 +14,9 @@ export function toOwnerItem(item: OwnerItem): OwnerItem {
     price_estimate_cents: item.price_estimate_cents,
     currency: item.currency,
     notes: item.notes,
+    specs: (item.specs ?? []).map((spec) => ({ name: spec.name, value: spec.value, flexible: spec.flexible === true })),
+    priority: item.priority ?? 'normal',
+    substitutes: item.substitutes ?? null,
     quantity: item.quantity,
     position: item.position,
     question_count: item.question_count ?? 0,
@@ -56,6 +59,24 @@ export function claimStatus(item: GuestItem): ClaimStatus {
 
 export type ItemFilter = 'all' | 'available' | 'claimed';
 
+export type ItemSort = 'list' | 'priority' | 'price';
+
+const RANK = { high: 0, normal: 1, low: 2 } as const;
+
+/**
+ * The owner's order ('list'), most wanted first ('priority'), or cheapest first with unpriced
+ * items last ('price'). Stable: ties keep the owner's order.
+ */
+export function sortItems<T extends OwnerItem>(items: T[], sort: ItemSort): T[] {
+  if (sort === 'list') return items;
+  const key = (item: T): number =>
+    sort === 'priority' ? RANK[item.priority ?? 'normal'] : (item.price_estimate_cents ?? Number.POSITIVE_INFINITY);
+  return items
+    .map((item, index) => ({ item, index }))
+    .sort((a, b) => key(a.item) - key(b.item) || a.index - b.index)
+    .map(({ item }) => item);
+}
+
 export function matchesFilter(item: GuestItem, filter: ItemFilter): boolean {
   if (filter === 'all') return true;
   if (filter === 'available') return item.available > 0 && item.my_claim_quantity === 0;
@@ -74,7 +95,7 @@ export function applyClaim(
   const existing = item.claims.find((c) => c.mine);
   const claims = existing
     ? item.claims.map((c) => (c.mine ? { ...c, quantity: c.quantity + take } : c))
-    : [...item.claims, { user: { id: me.id, name: me.name }, quantity: take, created_at: now, mine: true }];
+    : [...item.claims, { user: { id: me.id, name: me.name }, quantity: take, created_at: now, mine: true, done: false }];
   return { ...item, claims, available: item.available - take, my_claim_quantity: item.my_claim_quantity + take };
 }
 
@@ -86,7 +107,14 @@ export function applyRelease(item: GuestItem): GuestItem {
     claims: item.claims.filter((c) => !c.mine),
     available: Math.min(item.quantity, item.available + item.my_claim_quantity),
     my_claim_quantity: 0,
+    my_claim_done: false,
   };
+}
+
+/** The optimistic result of marking the viewer's claim done, or not. */
+export function applyDone(item: GuestItem, done: boolean): GuestItem {
+  if (item.my_claim_quantity === 0) return item;
+  return { ...item, claims: item.claims.map((c) => (c.mine ? { ...c, done } : c)), my_claim_done: done };
 }
 
 /** Claimed units, for the quantity progress bar. */

@@ -9,6 +9,7 @@ use App\Domain\Lists\MessageAudience;
 use App\Domain\Lists\Push\NewItemsPush;
 use App\Mail\Data\NewItemsData;
 use App\Mail\NewItemsMail;
+use App\Mail\Outbound;
 use App\Models\Item;
 use App\Models\ListMember;
 use App\Models\NotificationPreference;
@@ -20,7 +21,6 @@ use Illuminate\Contracts\Queue\ShouldBeUniqueUntilProcessing;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\Mail;
 
 /**
  * One digest of the items added to a list since its last one, to guests who turned on "new items
@@ -83,7 +83,7 @@ final class AnnounceNewItems implements ShouldBeUniqueUntilProcessing, ShouldQue
 
         foreach ($guests as $guest) {
             if (NotificationPreference::forUser($guest)->wants(NotificationType::NewItems, 'email')) {
-                Mail::queue(new NewItemsMail(new NewItemsData(
+                Outbound::send(new NewItemsMail(new NewItemsData(
                     recipientEmail: $guest->email,
                     recipientName: $guest->name,
                     ownerName: $ownerName,

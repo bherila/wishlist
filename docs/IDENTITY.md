@@ -239,9 +239,21 @@ include owner-setup tools. Start with `admin_users_search`, confirm the returned
 and use `admin_lists_list` / `admin_lists_get` to choose a list, or `admin_lists_create`
 to create one owned by that person. `admin_items_create`, `admin_items_update`,
 `admin_items_delete`, `admin_items_reorder` and `admin_lists_update` handle setup.
+`admin.members.list` (a read, so through `call_operation`) shows who is on a list the named person owns, with member ids and
+roles; `admin_members_update` makes a member a co-owner or a guest (never refused because of
+claims, which would reveal them; the last owner cannot become a guest). The server operator can do the
+same from a shell with `php artisan lists:members {list} [show|invite|role]`, which runs
+the same actions as the list's owner and audits as a console run, or as `--admin=<email>`.
+`admin_members_invite` invites people to a list the named person owns, as that person,
+as guests or (`role: owner`) co-owners:
+the invitation email, the provider sign-up, the daily invitation limits and the list's
+history name the owner, and the audit names the administrator too. It needs the
+`members:write` scope. An administrator who is not on a list and calls the ordinary
+`members_invite` on it gets a 403 that points here; anyone else not on a list still
+gets a 404, so the list's existence is never confirmed to them.
 Read tools in core listing mode are reached through `search_operations` and
-`call_operation`, as with other reads. Write tools are separate so clients can request
-confirmation. Connections need the appropriate list read/write OAuth scope.
+`call_operation` (or `execute_code`, which chains them in one script), as with other reads. Write tools are separate so clients can request
+confirmation. Connections need the appropriate list read/write or members:write OAuth scope.
 
 Only existing local accounts with an active provider binding may be selected. The
 administrator is not added as an owner or guest. Existing lists require the named

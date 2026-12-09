@@ -55,6 +55,23 @@ final class ThreadMailTest extends TestCase
         $this->assertStringContainsString('Count me in for $50.', (string) $email->getTextBody());
     }
 
+    public function test_a_pinned_message_id_domain_keeps_the_thread_root_when_the_reply_domain_moves(): void
+    {
+        config(['inbound-mail.reply_domain' => 'example.test', 'inbound-mail.message_id_domain' => null]);
+        $before = ThreadMessageMail::rootId($this->data(Audience::Guests));
+        $this->assertStringEndsWith('@example.test', $before);
+
+        config(['inbound-mail.reply_domain' => 'reply.example.test']);
+        $this->assertNotSame($before, ThreadMessageMail::rootId($this->data(Audience::Guests)));
+
+        config(['inbound-mail.message_id_domain' => ' Example.Test ']);
+        $this->assertSame($before, ThreadMessageMail::rootId($this->data(Audience::Guests)));
+        $email = $this->send(new ThreadMessageMail($this->data(Audience::Guests), $this->recipient(ownerSide: false)));
+        $this->assertSame('<m.01jmsg@example.test>', $email->getHeaders()->get('Message-ID')?->getBodyAsString());
+        // The reply address follows the reply domain, not the Message-ID domain.
+        $this->assertSame('r-abcdefghijklmnopqrstuvwxyz@reply.example.test', $email->getReplyTo()[0]->getAddress());
+    }
+
     public function test_the_two_lanes_thread_separately(): void
     {
         $this->assertNotSame(

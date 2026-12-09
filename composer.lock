@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "12a8a2436da9330c6f148fa55e346143",
+    "content-hash": "6155bee45e688b2b555856c704747438",
     "packages": [
         {
             "name": "aws/aws-crt-php",
@@ -219,6 +219,92 @@
                 "source": "https://github.com/bherila/auth-laravel"
             },
             "time": "2026-12-06T07:30:34+00:00"
+        },
+        {
+            "name": "bherila/genai-laravel",
+            "version": "v0.4.0",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/bherila/genai-laravel.git",
+                "reference": "47f29f9466450efac4039ffd7fa950d7bd25c8b0"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/bherila/genai-laravel/zipball/47f29f9466450efac4039ffd7fa950d7bd25c8b0",
+                "reference": "47f29f9466450efac4039ffd7fa950d7bd25c8b0",
+                "shasum": ""
+            },
+            "require": {
+                "bherila/mcp-laravel-bridge": "^0.7.0",
+                "illuminate/contracts": "^13",
+                "illuminate/database": "^13",
+                "illuminate/filesystem": "^13",
+                "illuminate/http": "^13",
+                "illuminate/routing": "^13",
+                "illuminate/support": "^13",
+                "mcp/sdk": "^0.10.0",
+                "opis/json-schema": "^2.6",
+                "php": "^8.4"
+            },
+            "require-dev": {
+                "dompdf/dompdf": "^3",
+                "larastan/larastan": "^3",
+                "laravel/pint": "^1",
+                "orchestra/testbench": "^11",
+                "phpoffice/phpspreadsheet": "^4|^5",
+                "phpoffice/phpword": "^1",
+                "phpstan/phpstan": "^2",
+                "phpunit/phpunit": "^10|^11"
+            },
+            "suggest": {
+                "dompdf/dompdf": "Required together with phpoffice/phpword to render DOC / DOCX / ODT / RTF to PDF before sending — preserves formatting and lets providers use their native PDF pipelines (Gemini vision, Anthropic document blocks). Not loaded if absent.",
+                "phpoffice/phpspreadsheet": "Enables automatic XLSX / XLS / ODS / CSV → plain-text conversion when sending spreadsheet files to Anthropic or Gemini (^4|^5). Not loaded if absent.",
+                "phpoffice/phpword": "Enables automatic DOC / DOCX / ODT / RTF → PDF conversion (when dompdf/dompdf is also installed) before sending to Anthropic or Gemini. Not loaded if absent.",
+                "sentry/sentry": "Enables optional Sentry AI monitoring instrumentation when using a Sentry PHP SDK version that supports SpanContext::make (^4.23).",
+                "symfony/process": "Enables IsolatedConverter, which runs Office-document conversion in a child process under an enforced memory cap and wall-clock limit — the only way this package can bound a hostile upload. Not loaded if absent."
+            },
+            "type": "library",
+            "extra": {
+                "laravel": {
+                    "aliases": {
+                        "GenAi": "Bherila\\GenAiLaravel\\Facades\\GenAi"
+                    },
+                    "providers": [
+                        "Bherila\\GenAiLaravel\\GenAiServiceProvider"
+                    ]
+                }
+            },
+            "autoload": {
+                "psr-4": {
+                    "Bherila\\GenAiLaravel\\": "src/"
+                }
+            },
+            "notification-url": "https://packagist.org/downloads/",
+            "license": [
+                "MIT"
+            ],
+            "authors": [
+                {
+                    "name": "Ben Herila",
+                    "email": "ben@herila.net"
+                }
+            ],
+            "description": "Provider-agnostic GenAI client for Laravel: Gemini, AWS Bedrock, and more",
+            "keywords": [
+                "Gemini",
+                "ai",
+                "anthropic",
+                "bedrock",
+                "genai",
+                "laravel",
+                "llm",
+                "mcp"
+            ],
+            "support": {
+                "issues": "https://github.com/bherila/genai-laravel/issues",
+                "source": "https://github.com/bherila/genai-laravel/tree/v0.4.0"
+            },
+            "time": "2026-11-30T21:00:34+00:00"
         },
         {
             "name": "bherila/mcp-laravel-bridge",

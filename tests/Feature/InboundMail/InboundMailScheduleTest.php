@@ -3,6 +3,7 @@
 namespace Tests\Feature\InboundMail;
 
 use App\Support\InboundMail\Contracts\InboundMailSource;
+use App\Support\InboundMail\Sources\BrevoInboundSource;
 use App\Support\InboundMail\Sources\ImapSource;
 use App\Support\InboundMail\Sources\NullSource;
 use Illuminate\Console\Scheduling\Event;
@@ -53,5 +54,31 @@ final class InboundMailScheduleTest extends TestCase
 
         config(['inbound-mail.driver' => 'null']);
         $this->assertInstanceOf(NullSource::class, app(InboundMailSource::class));
+    }
+
+    public function test_the_poll_does_nothing_for_a_push_source(): void
+    {
+        // Even with a mailbox configured: Brevo pushes, so the scheduler must not touch IMAP.
+        config(['inbound-mail.driver' => 'brevo', 'inbound-mail.imap.host' => 'imap.example.test']);
+        $this->assertInstanceOf(BrevoInboundSource::class, app(InboundMailSource::class));
+
+        $command = $this->artisan('inbound-mail:poll');
+        $this->assertInstanceOf(PendingCommand::class, $command);
+        $command->expectsOutput('Inbound mail arrives by webhook (brevo); nothing to poll.')->assertSuccessful();
+    }
+
+    public function test_the_source_key_wins_and_the_driver_key_is_still_accepted(): void
+    {
+        $this->assertSame('imap', (require base_path('config/inbound-mail.php'))['driver']);
+
+        putenv('MAIL_INBOUND_DRIVER=brevo');
+        try {
+            $this->assertSame('brevo', (require base_path('config/inbound-mail.php'))['driver']);
+            putenv('MAIL_INBOUND_SOURCE=imap');
+            $this->assertSame('imap', (require base_path('config/inbound-mail.php'))['driver']);
+        } finally {
+            putenv('MAIL_INBOUND_DRIVER');
+            putenv('MAIL_INBOUND_SOURCE');
+        }
     }
 }

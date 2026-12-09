@@ -39,6 +39,9 @@ final class AgentApiTest extends TestCase
         'api.v1.mcp.preflight' => 'CORS preflight for the MCP endpoint.',
     ];
 
+    /** Guest-only operations: an owner is refused (403/422), never answered. */
+    private const array OWNER_REFUSED = ['claims.claim', 'claims.update', 'claims.release', 'gifts.create', 'gifts.update', 'gifts.delete', 'gifts.matches.create', 'gifts.matches.dismiss', 'gifts.link'];
+
     private const string PROTOCOL_VERSION = '2025-06-18';
 
     #[Test]
@@ -51,11 +54,11 @@ final class AgentApiTest extends TestCase
         $this->assertSame([
             'context.get',
             'admin.users.search', 'admin.lists.list', 'admin.lists.get', 'admin.lists.create', 'admin.lists.update',
-            'admin.items.create', 'admin.items.update', 'admin.items.delete', 'admin.items.reorder',
+            'admin.items.create', 'admin.items.update', 'admin.items.delete', 'admin.items.reorder', 'admin.members.list', 'admin.members.invite', 'admin.members.update', 'admin.settings.get',
             'lists.list', 'lists.get', 'lists.create', 'lists.update', 'lists.archive',
-            'items.create', 'items.update', 'items.delete', 'items.reorder', 'items.follow', 'items.unfollow',
-            'claims.claim', 'claims.release', 'messages.list', 'messages.post', 'members.list', 'members.invite', 'members.resend', 'members.remove',
-            'invites.suggest', 'notifications.preferences.get', 'notifications.preferences.update',
+            'items.create', 'items.update', 'items.delete', 'items.reorder', 'items.suggest_details', 'items.follow', 'items.unfollow',
+            'claims.claim', 'claims.update', 'claims.release', 'gifts.create', 'gifts.update', 'gifts.delete', 'gifts.matches.create', 'gifts.matches.dismiss', 'gifts.link', 'messages.list', 'messages.post', 'members.list', 'members.invite', 'members.resend', 'members.update', 'members.remove',
+            'invites.suggest', 'ai_key.get', 'ai_key.update', 'ai_key.delete', 'notifications.preferences.get', 'notifications.preferences.update',
             'push.subscriptions.create', 'push.subscriptions.delete',
         ], $ids);
 
@@ -267,7 +270,7 @@ final class AgentApiTest extends TestCase
                     $f = CensusFixture::seed();
                     $response = ApiSurfaces::call($this, $role === 'owner' ? $f->owner : $f->guest, $id, $f);
                     $status = $response->getStatusCode();
-                    $refusal = in_array($status, [403, 422], true) && in_array($id, $role === 'owner' ? ['claims.claim', 'claims.release'] : self::GUEST_REFUSED, true);
+                    $refusal = in_array($status, [403, 422], true) && in_array($id, $role === 'owner' ? self::OWNER_REFUSED : self::GUEST_REFUSED, true);
                     if (! $refusal) {
                         if ($status >= 300) {
                             $failures[] = "{$role} {$id}: HTTP {$status} ".mb_substr((string) $response->getContent(), 0, 300);
@@ -288,10 +291,31 @@ final class AgentApiTest extends TestCase
         $this->assertSame([], $failures, implode("\n", $failures));
     }
 
+    #[Test]
+    public function an_item_carries_its_details_through_rest(): void
+    {
+        $f = CensusFixture::seed();
+        Passport::actingAs($f->owner, ['lists:read', 'lists:write']);
+
+        $created = $this->withToken('test-token')->postJson('/api/v1/lists/'.$f->list->id.'/items', [
+            'name' => 'Rain jacket',
+            'specs' => [['name' => 'Size', 'value' => 'M'], ['name' => 'Colour', 'value' => 'Navy']],
+        ])->assertCreated()->assertJsonPath('data.specs.1', ['name' => 'Colour', 'value' => 'Navy', 'flexible' => false]);
+
+        $this->withToken('test-token')->getJson('/api/v1/item-detail-suggestions')
+            ->assertOk()->assertJsonPath('data.0', ['name' => 'Size', 'values' => ['M']]);
+
+        $this->withToken('test-token')->putJson('/api/v1/items/'.$created->json('data.id'), ['specs' => null])
+            ->assertOk()->assertJsonPath('data.specs', []);
+
+        $this->withToken('test-token')->putJson('/api/v1/items/'.$created->json('data.id'), ['specs' => [['name' => 'Size']]])
+            ->assertUnprocessable();
+    }
+
     /** Operations a guest is refused: they are the owners'. */
     private const array GUEST_REFUSED = [
         'lists.update', 'lists.archive', 'items.create', 'items.update', 'items.delete', 'items.reorder',
-        'members.invite', 'members.resend', 'members.remove', 'invites.suggest',
+        'members.invite', 'members.resend', 'members.update', 'members.remove', 'invites.suggest',
     ];
 
     #[Test]

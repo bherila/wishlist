@@ -2,6 +2,7 @@
 
 namespace App\Domain\Lists\Actions;
 
+use App\Domain\Lists\DuplicateCheck\DuplicateCheck;
 use App\Domain\Lists\Events\ItemAdded;
 use App\Domain\Lists\ListViewer;
 use App\Domain\Lists\Projections\Projections;
@@ -35,6 +36,7 @@ final class CreateItem
         });
 
         ItemAdded::dispatch($item, $actor);
+        DuplicateCheck::queue($item);
 
         return Projections::for($viewer)->item($item);
     }

@@ -15,7 +15,7 @@ final class ThreadMessageData
 {
     /**
      * @param  string  $messageId  the message's own id (ulid); becomes the Message-ID
-     * @param  string|null  $itemDetail  e.g. "about $420"
+     * @param  string|null  $itemDetail  e.g. "Size: M · about $420"
      * @param  string|null  $guestOnlyDetail  e.g. who is getting it; never given to an owner-side recipient
      * @param  list<EarlierMessage>  $earlier  newest first; filtered per recipient
      */

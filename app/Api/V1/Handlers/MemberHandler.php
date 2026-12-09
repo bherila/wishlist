@@ -4,21 +4,37 @@ declare(strict_types=1);
 
 namespace App\Api\V1\Handlers;
 
-use App\Domain\Lists\Actions\InviteMember;
+use App\Domain\Lists\Actions\ChangeMemberRole;
+use App\Domain\Lists\Actions\InviteMembers;
 use App\Domain\Lists\Actions\ListMembers;
 use App\Domain\Lists\Actions\RemoveMember;
 use App\Domain\Lists\Actions\ResendInvitation;
 use App\Domain\Lists\Actions\SuggestInvitees;
-use Illuminate\Http\Exceptions\ThrottleRequestsException;
+use App\Domain\Lists\ListViewer;
+use App\Domain\Lists\MemberRole;
+use App\Models\User;
+use App\Models\WishList;
+use App\Support\ProviderAdministration;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
-use Illuminate\Validation\ValidationException;
 
-/** members.list, members.invite, members.resend, members.remove, invites.suggest. */
+/** members.list, members.invite, members.resend, members.update, members.remove, invites.suggest. */
 final class MemberHandler extends Handler
 {
     public const int MAX_EMAILS = 20;
+
+    /** The input of members.invite and admin.members.invite. */
+    public const array INVITE_RULES = [
+        'emails' => ['required', 'array', 'min:1', 'max:'.self::MAX_EMAILS],
+        'emails.*' => ['required', 'string', 'max:254'],
+        'note' => ['nullable', 'string', 'max:1000'],
+        'role' => ['sometimes', 'string', 'in:guest,owner'],
+    ];
+
+    /** members.invite's and members.update's 403 to an administrator who is not on the list. */
+    public const string ADMINISTRATOR_OFF_LIST = 'You are not an owner of this list. As an administrator, manage its members for its owner with admin.members.invite / admin.members.update (MCP tools admin_members_invite, admin_members_update).';
 
     public function index(Request $request, ListMembers $action): JsonResponse
     {
@@ -26,40 +42,19 @@ final class MemberHandler extends Handler
     }
 
     /**
-     * InviteMember takes one address; the operation takes several and reports each. An
-     * address the Action refuses is listed under `failed` with a machine-readable `code`
-     * (already_member, invalid, rate_limited) and the rest still go out. The rate limit stops
-     * the loop: the addresses not yet tried are listed as rate_limited, so the caller can
-     * tell what was invited and what to retry tomorrow.
+     * Each address is reported ({@see InviteMembers}). Any status but 201 means nobody was
+     * invited: 422 when every address failed.
      */
-    public function store(Request $request, InviteMember $action): JsonResponse
+    public function store(Request $request, InviteMembers $action): JsonResponse
     {
-        $input = Validator::make($request->all(), [
-            'emails' => ['required', 'array', 'min:1', 'max:'.self::MAX_EMAILS],
-            'emails.*' => ['required', 'string', 'max:254'],
-            'note' => ['nullable', 'string', 'max:1000'],
-        ])->validate();
-
+        $input = Validator::make($request->all(), self::INVITE_RULES)->validate();
         $actor = $this->actor($request);
         $list = $this->list($request);
-        $members = [];
-        $failed = [];
-        $emails = array_values(array_unique($input['emails']));
-        foreach ($emails as $index => $email) {
-            try {
-                $members[] = $action->handle($actor, $list, ['email' => $email, 'note' => $input['note'] ?? null]);
-            } catch (ValidationException $exception) {
-                $message = (string) collect($exception->errors())->flatten()->first();
-                $failed[] = ['email' => $email, 'code' => str_contains($message, 'already on this list') ? 'already_member' : 'invalid', 'message' => $message];
-            } catch (ThrottleRequestsException $exception) {
-                foreach (array_slice($emails, $index) as $untried) {
-                    $failed[] = ['email' => $untried, 'code' => 'rate_limited', 'message' => $exception->getMessage()];
-                }
-                break;
-            }
-        }
+        $this->refuseAdministratorOffList($actor, $list);
 
-        return $this->data(['members' => $members, 'failed' => $failed], $members === [] ? 422 : 201);
+        $result = $action->handle($actor, $list, $input['emails'], $input['note'] ?? null, MemberRole::from($input['role'] ?? MemberRole::Guest->value));
+
+        return $this->data($result, $result['members'] === [] ? 422 : 201);
     }
 
     public function resend(Request $request, ResendInvitation $action): JsonResponse
@@ -67,6 +62,15 @@ final class MemberHandler extends Handler
         $list = $this->list($request);
 
         return $this->data($action->handle($this->actor($request), $this->member($request, $list)));
+    }
+
+    public function update(Request $request, ChangeMemberRole $action): JsonResponse
+    {
+        $actor = $this->actor($request);
+        $list = $this->list($request);
+        $this->refuseAdministratorOffList($actor, $list);
+
+        return $this->data($action->handle($actor, $this->member($request, $list), $this->input($request)));
     }
 
     public function destroy(Request $request, RemoveMember $action): JsonResponse
@@ -80,5 +84,17 @@ final class MemberHandler extends Handler
     public function suggest(Request $request, SuggestInvitees $action): JsonResponse
     {
         return $this->data($action->handle($this->actor($request), $this->list($request), ['query' => $request->query('q')]));
+    }
+
+    /**
+     * A list someone is not on is a 404, so a stranger never learns it exists (ListViewer).
+     * An administrator already can (admin.lists.list), so for them the refusal is a 403 that
+     * says what to use instead. The provider is asked only on this refusal path.
+     */
+    private function refuseAdministratorOffList(User $actor, WishList $list): void
+    {
+        if (! ListViewer::for($actor, $list)->isMember() && app(ProviderAdministration::class)->allows($actor)) {
+            throw new AuthorizationException(self::ADMINISTRATOR_OFF_LIST);
+        }
     }
 }

@@ -25,12 +25,18 @@ final class AdminSurfaces implements SurfaceRegistrations
             'admin.items.update' => ['PUT', fn (F $f): string => '/admin/users/'.$f->owner->id.'/items/'.$f->claimedItem->id, fn (F $f): array => ['name' => 'Renamed teapot']],
             'admin.items.delete' => ['DELETE', fn (F $f): string => '/admin/users/'.$f->owner->id.'/items/'.$f->claimedItem->id, fn (F $f): array => []],
             'admin.items.reorder' => ['POST', fn (F $f): string => '/admin/users/'.$f->owner->id.'/lists/'.$f->list->id.'/items/reorder', fn (F $f): array => ['item_ids' => array_reverse($f->list->items()->orderBy('position')->pluck('id')->all())]],
+            'admin.members.list' => ['GET', fn (F $f): string => '/admin/users/'.$f->owner->id.'/lists/'.$f->list->id.'/members', fn (F $f): array => []],
+            'admin.members.update' => ['PUT', fn (F $f): string => '/admin/users/'.$f->owner->id.'/lists/'.$f->list->id.'/members/'.$f->guestMember->id, fn (F $f): array => ['role' => 'owner']],
+            'admin.members.invite' => ['POST', fn (F $f): string => '/admin/users/'.$f->owner->id.'/lists/'.$f->list->id.'/members', fn (F $f): array => ['emails' => ['new@example.test']]],
+            'admin.settings.get' => ['GET', fn (F $f): string => '/admin/settings', fn (F $f): array => []],
         ];
         $canaries = [
             'admin.users.search' => ['Olive Owner'], 'admin.lists.list' => ['Census list'],
             'admin.lists.get' => [F::CANARY_ITEM], 'admin.lists.create' => ['Another'],
             'admin.lists.update' => ['Updated'], 'admin.items.create' => ['New thing'],
-            'admin.items.update' => ['Renamed teapot'],
+            'admin.items.update' => ['Renamed teapot'], 'admin.members.invite' => ['new@example.test'],
+            'admin.members.list' => ['Gwen Guest', 'pending@example.test'], 'admin.members.update' => ['Gwen Guest'],
+            'admin.settings.get' => ['Duplicate check'],
         ];
         $surfaces = [];
         foreach ($requests as $id => [$method, $path, $body]) {

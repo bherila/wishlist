@@ -99,6 +99,26 @@ export interface ListsIndex {
   shared: GuestListSummary[];
 }
 
+/** One structured detail on an item, such as Size: M or Colour: navy. */
+export interface ItemSpec {
+  name: string;
+  value: string;
+  /** Something close to this value is fine ("or similar"). */
+  flexible?: boolean;
+}
+
+/** How much the owner wants an item. `normal` shows no badge. */
+export type ItemPriority = 'high' | 'normal' | 'low';
+
+/** Whether something similar will do; null when the owner has not said. */
+export type ItemSubstitutes = 'exact_only' | 'similar_ok';
+
+/** A detail the owner used before, with the values they gave it, newest first. */
+export interface DetailSuggestion {
+  name: string;
+  values: string[];
+}
+
 export interface OwnerItem {
   id: Ulid;
   list_id: Ulid;
@@ -107,6 +127,10 @@ export interface OwnerItem {
   price_estimate_cents: number | null;
   currency: string;
   notes: string | null;
+  /** Structured details in display order; empty when there are none. */
+  specs: ItemSpec[];
+  priority: ItemPriority;
+  substitutes: ItemSubstitutes | null;
   quantity: number;
   position: number;
   /** Count of `everyone`-audience messages: questions to the owner and answers. */
@@ -119,6 +143,8 @@ export interface Claim {
   created_at: IsoDateTime;
   /** True when this claim is the viewer's own. */
   mine: boolean;
+  /** Marked done: bought, wrapped or given. */
+  done: boolean;
 }
 
 export interface GuestItem extends OwnerItem {
@@ -127,6 +153,8 @@ export interface GuestItem extends OwnerItem {
   available: number;
   /** Units the viewer has claimed (0 when none). */
   my_claim_quantity: number;
+  /** The viewer marked their claim done. */
+  my_claim_done: boolean;
   /** All messages in both audiences. */
   message_count: number;
 }
@@ -141,6 +169,73 @@ export interface OwnerList extends ListBase {
 export interface GuestList extends ListBase {
   role: 'guest';
   items: GuestItem[];
+  /** Other gifts guests got the owner that are not on the list. */
+  gifts: Gift[];
+  /** Items that may be one of those gifts, waiting for the giver. */
+  gift_matches: GiftMatch[];
+}
+
+export interface GiftMatch {
+  id: Ulid;
+  gift_id: Ulid;
+  item_id: Ulid;
+  /** `check`: the duplicate check; `guest`: a guest or their agent. */
+  source: 'check' | 'guest';
+  reason: string | null;
+  dismissed: boolean;
+  created_at: IsoDateTime;
+}
+
+/** Something a guest got the owner that is not on the list. Guests only. */
+export interface Gift {
+  id: Ulid;
+  name: string;
+  notes: string | null;
+  user: Person;
+  /** The viewer recorded it. */
+  mine: boolean;
+  created_at: IsoDateTime;
+}
+
+export type AiProvider = 'anthropic' | 'gemini' | 'bedrock';
+
+/** `admin.settings.get`: one environment setting. `value` is null when it is hidden or not set. */
+export interface DeploymentSetting {
+  key: string;
+  set: boolean;
+  value: string | null;
+  hidden: boolean;
+  in_file: boolean;
+}
+
+/** `admin.settings.get`: the deployment's settings for an administrator, never its secrets. */
+export interface DeploymentSettings {
+  release: { id: string | null; commit: string | null; created_at: string | null } | null;
+  runtime: { php: string; laravel: string; environment: string; debug: boolean; config_cached: boolean; env_file: boolean };
+  features: { name: string; status: 'on' | 'off' | 'partial'; detail: string }[];
+  settings: DeploymentSetting[];
+}
+
+/** `ai_key.get`: your own model key for the duplicate check. The key itself is never returned. */
+export interface AiKeyStatus {
+  configured: boolean;
+  provider: AiProvider | null;
+  model: string | null;
+  region: string | null;
+  key_ends_with: string | null;
+  updated_at: IsoDateTime | null;
+}
+
+export interface AiKeyInput {
+  provider: AiProvider;
+  api_key: string;
+  model?: string | null;
+  region?: string | null;
+}
+
+export interface GiftInput {
+  name: string;
+  notes?: string | null;
 }
 
 export type ListDetail = OwnerList | GuestList;
@@ -163,6 +258,10 @@ export interface ItemInput {
   price_estimate_cents?: number | null;
   currency?: string;
   notes?: string | null;
+  /** Replaces every detail; `[]` or null clears them. */
+  specs?: ItemSpec[] | null;
+  priority?: ItemPriority;
+  substitutes?: ItemSubstitutes | null;
   quantity?: number;
 }
 

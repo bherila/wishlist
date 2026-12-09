@@ -74,6 +74,54 @@ final class ReplyAddressTest extends TestCase
         $this->assertNull($addresses->resolve([$kept->address]));
     }
 
+    public function test_an_address_issued_before_the_reply_domain_moved_resolves_while_its_domain_is_listed_as_legacy(): void
+    {
+        $user = User::factory()->create();
+        $addresses = new ReplyAddress;
+        config(['inbound-mail.reply_domain' => 'example.test']);
+        $old = $addresses->issue(new ReplySubject('item', '01JDEMO'), $user->id, Audience::Guests);
+        $this->assertStringEndsWith('@example.test', $old->address);
+
+        // The reply domain moves to a subdomain: new addresses are issued there...
+        config(['inbound-mail.reply_domain' => 'reply.example.test', 'inbound-mail.legacy_reply_domains' => []]);
+        $new = $addresses->issue(new ReplySubject('item', '01JDEMO'), $user->id, Audience::Guests);
+        $this->assertStringEndsWith('@reply.example.test', $new->address);
+        $this->assertSame($new->tokenId, $addresses->resolve([$new->address])?->id);
+        // ...and an address on the old domain no longer resolves until that domain is listed.
+        $this->assertNull($addresses->resolve([$old->address]));
+        $this->assertFalse($addresses->addressedToUs([$old->address]));
+
+        config(['inbound-mail.legacy_reply_domains' => [' Example.Test ']]);
+        $this->assertSame(['reply.example.test', 'example.test'], ReplyAddress::acceptedDomains());
+        // A fresh instance: nothing is cached, and the assertions above do not narrow these.
+        $listed = new ReplyAddress;
+        $this->assertSame($old->tokenId, $listed->resolve([$old->address])?->id);
+        $this->assertTrue($listed->addressedToUs([$old->address]));
+        // A token is a token on any accepted domain; a stranger's domain still resolves nothing.
+        $this->assertSame($old->tokenId, $addresses->resolve(['r-'.$old->token.'@reply.example.test'])?->id);
+        $this->assertNull($addresses->resolve(['r-'.$old->token.'@elsewhere.example.test']));
+        // Issuance never uses a legacy domain.
+        $this->assertStringEndsWith('@reply.example.test', $addresses->issue(new ReplySubject('item', '01JDEMO'), $user->id, Audience::Guests)->address);
+
+        // Without a current reply domain nothing resolves, legacy or not.
+        config(['inbound-mail.reply_domain' => null]);
+        $this->assertSame([], ReplyAddress::acceptedDomains());
+        $this->assertNull($addresses->resolve([$old->address]));
+    }
+
+    public function test_the_legacy_domain_list_is_read_from_a_comma_separated_variable(): void
+    {
+        putenv('MAIL_REPLY_LEGACY_DOMAINS= example.test, ,old.example.test ');
+        try {
+            $config = require base_path('config/inbound-mail.php');
+        } finally {
+            putenv('MAIL_REPLY_LEGACY_DOMAINS');
+        }
+
+        $this->assertSame(['example.test', 'old.example.test'], $config['legacy_reply_domains']);
+        $this->assertSame([], (require base_path('config/inbound-mail.php'))['legacy_reply_domains']);
+    }
+
     public function test_issuing_without_a_reply_domain_fails_loudly(): void
     {
         config(['inbound-mail.reply_domain' => null]);

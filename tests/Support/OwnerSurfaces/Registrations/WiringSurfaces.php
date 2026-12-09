@@ -3,6 +3,7 @@
 namespace Tests\Support\OwnerSurfaces\Registrations;
 
 use App\Domain\Lists\Actions\CreateItem;
+use App\Domain\Lists\Actions\UpdateItem;
 use App\Domain\Lists\Events\InvitationRequested;
 use App\Domain\Lists\Events\MessagePosted;
 use App\Domain\Lists\Invitations\ProviderInvitationStatus;
@@ -24,6 +25,7 @@ use App\Support\InboundMail\InboundPipeline;
 use App\Support\InboundMail\ReplyAddress;
 use App\Support\Mail\Audience;
 use Illuminate\Support\Facades\URL;
+use Tests\Support\FakeModel;
 use Tests\Support\OwnerSurfaces\CensusFixture as F;
 use Tests\Support\OwnerSurfaces\OwnerInbox;
 use Tests\Support\OwnerSurfaces\OwnerSurface;
@@ -68,6 +70,8 @@ final class WiringSurfaces implements SurfaceRegistrations
                 listUrl: 'https://app.example.test/lists/census',
                 settingsUrl: 'https://app.example.test/settings',
             )), [F::CANARY_ITEM, 'Census list']),
+            // The answer is a count of outcomes; the reply itself lands through PostMessage (probed).
+            'route:inbound-mail.brevo' => OwnerSurface::probe(fn (F $f, TestCase $t) => self::brevoReply($f, $t)),
             'route:mail.unsubscribe.show' => OwnerSurface::probe(fn (F $f, TestCase $t) => $t->get(self::unsubscribeUrl($f)), [F::CANARY_ITEM]),
             'route:mail.unsubscribe' => OwnerSurface::probe(fn (F $f, TestCase $t) => $t->post(self::unsubscribeUrl($f)), [F::CANARY_ITEM]),
             'route:members.invitation.show' => OwnerSurface::probe(function (F $f, TestCase $t) {
@@ -97,6 +101,12 @@ final class WiringSurfaces implements SurfaceRegistrations
             'listener:App\Listeners\Lists\RevokeRemovedMemberReplyTokens' => OwnerSurface::exempt('Revokes a removed member\'s reply tokens; sends and returns nothing.'),
             'listener:App\Listeners\Lists\RevokeProviderInvitation' => OwnerSurface::exempt('Revokes a pending invitation at the identity provider and drops the stored link; sends and returns nothing.'),
             'listener:App\Listeners\UpdateLastLoginDate' => OwnerSurface::exempt('Stamps the signed-in user\'s own last_login_at; sends nothing.'),
+            // The duplicate check finds the census item is Gwen's other gift: it writes a guests-only
+            // match and sends nothing to anyone.
+            'job:App\Jobs\CheckItemAgainstGifts' => OwnerSurface::probe(fn (F $f) => OwnerInbox::capture($f, function () use ($f): void {
+                FakeModel::answers([['gift_id' => $f->gift->id, 'reason' => F::GIFT_SENTINEL.' is this item']]);
+                app(UpdateItem::class)->handle($f->owner, $f->partialItem, ['notes' => 'Any colour']);
+            })),
             'job:App\Jobs\DeliverPush' => OwnerSurface::exempt('Delivers one payload, already built and audience-checked by a push:* surface probed here, to one device.'),
         ];
     }
@@ -145,6 +155,23 @@ final class WiringSurfaces implements SurfaceRegistrations
     private static function unsubscribeUrl(F $f): string
     {
         return URL::signedRoute('mail.unsubscribe.show', ['item' => $f->claimedItem->id, 'user' => $f->owner->id], absolute: false);
+    }
+
+    /** The owner answers a thread email, delivered by Brevo's inbound webhook. */
+    private static function brevoReply(F $f, TestCase $t): mixed
+    {
+        config(['inbound-mail.reply_domain' => 'reply.example.test', 'inbound-mail.trusted_authserv_id' => null, 'inbound-mail.brevo.token' => 'census-brevo-token']);
+        $issued = app(ReplyAddress::class)->issue(ListThreads::subject($f->claimedItem), $f->owner->id, Audience::Everyone);
+
+        return $t->postJson('/api/inbound-mail/brevo', ['items' => [[
+            'Uuid' => ['census-brevo'],
+            'MessageId' => '<census-brevo@example.test>',
+            'From' => ['Name' => null, 'Address' => (string) $f->owner->email],
+            'To' => [['Name' => null, 'Address' => $issued->address]],
+            'Recipients' => [$issued->address],
+            'Subject' => 'Re: teapot',
+            'RawTextBody' => 'Thanks, everyone.',
+        ]]], ['Authorization' => 'Bearer census-brevo-token'])->assertOk()->assertJsonPath('statuses.posted', 1);
     }
 
     /** A reply the owner "sent" from another address, held for them to confirm. */

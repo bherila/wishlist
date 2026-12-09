@@ -1,7 +1,7 @@
-import { Check, ChevronLeft, ExternalLink, Gift, MessageCircle, ShieldCheck, Undo2, X } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { Check, ChevronLeft, ExternalLink, Gift, MessageCircle, PackageCheck, ShieldCheck, Undo2, X } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
 
-import type { GuestItem, GuestList, Person } from '@/api/types';
+import type { Gift as OtherGift, GiftMatch, GuestItem, GuestList, Person } from '@/api/types';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
@@ -10,27 +10,54 @@ import {
   availabilityLabel,
   formatEventDate,
   formatPrice,
-  formatTimestamp,
   linkDomain,
   messageLabel,
   ownerNames,
   plural,
   safeHref,
 } from './format';
+import { ItemBadges } from './ItemBadges';
+import { ItemSpecList } from './ItemSpecs';
 import { LinkedAppCard } from './LinkedAppCard';
 import { OccasionBadge } from './occasions';
-import { claimedUnits, claimStatus, type ItemFilter, matchesFilter } from './projection';
+import { type GiftApi, OtherGifts } from './OtherGifts';
+import { claimedUnits, claimStatus, type ItemFilter, type ItemSort, matchesFilter, sortItems } from './projection';
+import { errorText } from './Sheet';
 import { type ClaimApi, useGuestClaims } from './useGuestClaims';
 
 interface GuestListViewProps {
   list: GuestList;
   me: Pick<Person, 'id' | 'name'>;
-  client: ClaimApi;
+  client: ClaimApi & GiftApi;
 }
 
 export function GuestListView({ list, me, client }: GuestListViewProps) {
-  const { items, toast, error, busy, claim, release, undo, dismiss, clearError } = useGuestClaims(list.items, me, client);
+  const { items, toast, error, busy, claim, release, setDone, replace, setError, undo, dismiss, clearError } = useGuestClaims(list.items, me, client);
+  const [gifts, setGifts] = useState<OtherGift[]>(list.gifts);
+  const [matches, setMatches] = useState<GiftMatch[]>(list.gift_matches);
+  useEffect(() => setGifts(list.gifts), [list.gifts]);
+  useEffect(() => setMatches(list.gift_matches), [list.gift_matches]);
+
+  const link = async (match: GiftMatch) => {
+    try {
+      replace(await client.linkGift(match.gift_id, match.item_id));
+      setGifts((prev) => prev.filter((g) => g.id !== match.gift_id));
+      setMatches((prev) => prev.filter((m) => m.gift_id !== match.gift_id));
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
+  const dismissMatch = async (match: GiftMatch) => {
+    setMatches((prev) => prev.filter((m) => m.id !== match.id));
+    try {
+      await client.dismissMatch(match.id);
+    } catch (e) {
+      setMatches((prev) => [...prev, match]);
+      setError(errorText(e));
+    }
+  };
   const [filter, setFilter] = useState<ItemFilter>('all');
+  const [sort, setSort] = useState<ItemSort>('list');
   const owner = ownerNames(list.owners);
 
   const counts = useMemo(
@@ -44,7 +71,11 @@ export function GuestListView({ list, me, client }: GuestListViewProps) {
   const availableUnits = items.reduce((n, i) => n + i.available, 0);
   const totalUnits = items.reduce((n, i) => n + i.quantity, 0);
   const mine = items.filter((i) => i.my_claim_quantity > 0);
-  const visible = items.filter((i) => matchesFilter(i, filter));
+  const visible = sortItems(
+    items.filter((i) => matchesFilter(i, filter)),
+    sort,
+  );
+  const hasPriorities = items.some((i) => (i.priority ?? 'normal') !== 'normal');
   const date = formatEventDate(list.event_date);
 
   return (
@@ -73,30 +104,45 @@ export function GuestListView({ list, me, client }: GuestListViewProps) {
 
       <div className='flex flex-wrap items-start gap-7'>
         <div className='flex min-w-0 flex-[999_1_32rem] flex-col gap-4'>
-          <div role='group' aria-label='Show items' className='flex flex-wrap gap-1.5'>
-            {(
-              [
-                ['all', `All · ${counts.all}`],
-                ['available', `Available · ${counts.available}`],
-                ['claimed', `Claimed · ${counts.claimed}`],
-              ] as const
-            ).map(([value, label]) => (
-              <button
-                key={value}
-                type='button'
-                aria-pressed={filter === value}
-                onClick={() => setFilter(value)}
-                className={cn(
-                  'min-h-11 rounded-full border px-4 text-sm font-semibold transition-colors',
-                  filter === value
-                    ? 'border-inverse bg-inverse text-inverse-foreground'
-                    : 'border-input bg-card text-foreground hover:bg-accent',
-                )}
+          <div className='flex flex-wrap items-center justify-between gap-x-4 gap-y-2'>
+            <div role='group' aria-label='Show items' className='flex flex-wrap gap-1.5'>
+              {(
+                [
+                  ['all', `All · ${counts.all}`],
+                  ['available', `Available · ${counts.available}`],
+                  ['claimed', `Claimed · ${counts.claimed}`],
+                ] as const
+              ).map(([value, label]) => (
+                <button
+                  key={value}
+                  type='button'
+                  aria-pressed={filter === value}
+                  onClick={() => setFilter(value)}
+                  className={cn(
+                    'min-h-11 rounded-full border px-4 text-sm font-semibold transition-colors',
+                    filter === value
+                      ? 'border-inverse bg-inverse text-inverse-foreground'
+                      : 'border-input bg-card text-foreground hover:bg-accent',
+                  )}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <label className='inline-flex items-center gap-2 text-sm text-muted-foreground'>
+              Sort
+              <select
+                value={sort}
+                onChange={(e) => setSort(e.target.value as ItemSort)}
+                className='min-h-11 rounded-full border border-input bg-card px-3.5 text-sm font-semibold text-foreground'
               >
-                {label}
-              </button>
-            ))}
+                <option value='list'>{owner}'s order</option>
+                {hasPriorities ? <option value='priority'>Most wanted first</option> : null}
+                <option value='price'>Lowest price first</option>
+              </select>
+            </label>
           </div>
+          <p className='-mt-1 m-0 text-[13px]'>Claiming marks an item taken for everyone here except {owner}.</p>
 
           {error ? (
             <div role='alert' className='flex items-center justify-between gap-3 rounded-xl border border-destructive/40 px-4 py-3 text-sm text-destructive'>
@@ -115,6 +161,11 @@ export function GuestListView({ list, me, client }: GuestListViewProps) {
                 busy={busy.has(item.id)}
                 onClaim={() => void claim(item.id)}
                 onRelease={() => void release(item.id)}
+                onDone={(done) => void setDone(item.id, done)}
+                matches={matches.filter((m) => m.item_id === item.id)}
+                gifts={gifts}
+                onLink={(m) => void link(m)}
+                onDismissMatch={(m) => void dismissMatch(m)}
               />
             ))}
             {visible.length === 0 ? (
@@ -144,6 +195,7 @@ export function GuestListView({ list, me, client }: GuestListViewProps) {
               <p className='m-0 text-[15px]'>Nothing yet. Pick something on the list and it shows up here.</p>
             )}
           </section>
+          <OtherGifts listId={list.id} owner={owner} gifts={gifts} client={client} onChange={setGifts} />
           <section className='flex items-start gap-3 rounded-2xl bg-info px-5 py-4 text-info-foreground'>
             <ShieldCheck className='mt-0.5 size-5 shrink-0' aria-hidden='true' />
             <p className='m-0 text-sm leading-relaxed text-info-foreground'>
@@ -184,9 +236,14 @@ interface GuestItemCardProps {
   busy: boolean;
   onClaim: () => void;
   onRelease: () => void;
+  onDone: (done: boolean) => void;
+  matches: GiftMatch[];
+  gifts: OtherGift[];
+  onLink: (match: GiftMatch) => void;
+  onDismissMatch: (match: GiftMatch) => void;
 }
 
-function GuestItemCard({ item, busy, onClaim, onRelease }: GuestItemCardProps) {
+function GuestItemCard({ item, busy, onClaim, onRelease, onDone, matches, gifts, onLink, onDismissMatch }: GuestItemCardProps) {
   const status = claimStatus(item);
   const href = safeHref(item.url);
   const domain = linkDomain(item.url);
@@ -198,7 +255,7 @@ function GuestItemCard({ item, busy, onClaim, onRelease }: GuestItemCardProps) {
   return (
     <li
       className={cn(
-        'flex flex-wrap items-start gap-x-5 gap-y-4 rounded-2xl border p-4 sm:px-5.5 sm:py-5',
+        'flex flex-wrap items-start gap-x-5 gap-y-4 rounded-2xl border p-4 text-foreground sm:px-5.5 sm:py-5',
         status === 'mine' ? 'border-claimed-border bg-card' : status === 'taken' ? 'bg-muted/60' : 'bg-card',
       )}
     >
@@ -206,7 +263,9 @@ function GuestItemCard({ item, busy, onClaim, onRelease }: GuestItemCardProps) {
         <div className='flex flex-wrap items-baseline gap-x-3 gap-y-1'>
           <h2 className='text-lg font-semibold'>{item.name}</h2>
           {price ? <span className='text-[15px] text-muted-foreground'>{price}</span> : null}
+          <ItemBadges item={item} className='self-center' />
         </div>
+        <ItemSpecList specs={item.specs ?? []} />
         {item.notes ? <p className='m-0 text-[15px] leading-relaxed text-foreground/80'>{item.notes}</p> : null}
 
         {multi ? (
@@ -227,6 +286,35 @@ function GuestItemCard({ item, busy, onClaim, onRelease }: GuestItemCardProps) {
             </span>
           </div>
         ) : null}
+
+        {matches.map((m) => {
+          const gift = gifts.find((g) => g.id === m.gift_id);
+          if (!gift) return null;
+          return (
+            <div key={m.id} role='note' className='flex flex-col gap-2 rounded-xl bg-info px-3.5 py-3 text-sm text-info-foreground'>
+              <span>
+                {gift.mine ? (
+                  <>Is this the “{gift.name}” you already got?</>
+                ) : (
+                  <>
+                    {gift.user.name} may already have this: “{gift.name}”.
+                  </>
+                )}
+                {m.reason ? <span className='block text-[13px] opacity-80'>{m.reason}</span> : null}
+              </span>
+              {gift.mine ? (
+                <span className='flex flex-wrap gap-2'>
+                  <Button size='sm' onClick={() => onLink(m)}>
+                    Yes, that's it
+                  </Button>
+                  <Button size='sm' variant='outline' onClick={() => onDismissMatch(m)}>
+                    No
+                  </Button>
+                </span>
+              ) : null}
+            </div>
+          );
+        })}
 
         <div className='flex flex-wrap items-center gap-x-4'>
           {href ? (
@@ -250,13 +338,33 @@ function GuestItemCard({ item, busy, onClaim, onRelease }: GuestItemCardProps) {
           <>
             <span className='inline-flex items-center justify-center gap-1.5 self-start rounded-full bg-claimed px-3 py-2 text-sm font-semibold text-claimed-foreground sm:self-end'>
               <Check className='size-4' aria-hidden='true' />
-              {item.my_claim_quantity > 1 ? `You're getting ${item.my_claim_quantity}` : "You're getting this"}
+              {item.my_claim_done
+                ? item.my_claim_quantity > 1
+                  ? `You got ${item.my_claim_quantity}`
+                  : 'You got this'
+                : item.my_claim_quantity > 1
+                  ? `You're getting ${item.my_claim_quantity}`
+                  : "You're getting this"}
             </span>
-            <Button variant='outline' className='h-11 text-sm font-semibold' disabled={busy} onClick={onRelease}>
-              <Undo2 aria-hidden='true' />
-              Put it back
-            </Button>
-            <span className='text-[13px] text-muted-foreground sm:text-right'>Makes it up for grabs again</span>
+            <div className='grid grid-cols-2 gap-2 sm:flex sm:flex-col sm:items-stretch'>
+              <Button
+                variant={item.my_claim_done ? 'outline' : 'default'}
+                className='h-11 text-sm font-semibold'
+                disabled={busy}
+                aria-pressed={item.my_claim_done}
+                onClick={() => onDone(!item.my_claim_done)}
+              >
+                <PackageCheck aria-hidden='true' />
+                {item.my_claim_done ? 'Not done yet' : 'Mark as done'}
+              </Button>
+              <Button variant='outline' className='h-11 text-sm font-semibold' disabled={busy} onClick={onRelease}>
+                <Undo2 aria-hidden='true' />
+                Put it back
+              </Button>
+            </div>
+            <span className='text-[13px] text-muted-foreground sm:text-right'>
+              {item.my_claim_done ? 'Everyone else sees you have it' : 'Mark it done once you have bought it'}
+            </span>
           </>
         ) : null}
 
@@ -266,7 +374,6 @@ function GuestItemCard({ item, busy, onClaim, onRelease }: GuestItemCardProps) {
               <Gift aria-hidden='true' />
               {multi && claimed > 0 ? "I'll get one" : "I'll get this"}
             </Button>
-            <span className='text-[13px] text-muted-foreground sm:text-right'>Marks it claimed for everyone</span>
           </>
         ) : null}
 
@@ -287,9 +394,8 @@ function ClaimedBy({ item }: { item: GuestItem }) {
     <>
       <span className='inline-flex items-center gap-2 self-start rounded-full bg-secondary py-1.5 pr-3 pl-1.5 text-sm font-medium text-secondary-foreground sm:self-end'>
         <Avatar name={first.user.name} size='sm' className='border-2 border-card' />
-        Claimed by {names}
+        {others.every((c) => c.done) ? 'Got by' : 'Claimed by'} {names}
       </span>
-      <span className='text-[13px] text-muted-foreground sm:text-right'>{formatTimestamp(first.created_at)}</span>
     </>
   );
 }

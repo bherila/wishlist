@@ -56,8 +56,11 @@ return [
         ],
 
         // Brevo's HTTP API (symfony/brevo-mailer, registered in App\Mail\MailTransports).
+        // Brevo queues and retries delivery itself, so App\Mail\Outbound hands it each
+        // message at once instead of queueing it here too.
         'brevo' => [
             'transport' => 'brevo',
+            'queues_delivery' => true,
         ],
 
         'postmark' => [

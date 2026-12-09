@@ -4,15 +4,21 @@ declare(strict_types=1);
 
 namespace App\Api\V1;
 
+use App\Api\V1\Handlers\AdminSettingsHandler;
 use App\Api\V1\Handlers\AdminSetupHandler;
+use App\Api\V1\Handlers\AiKeyHandler;
 use App\Api\V1\Handlers\ClaimHandler;
 use App\Api\V1\Handlers\ContextHandler;
+use App\Api\V1\Handlers\GiftHandler;
 use App\Api\V1\Handlers\ItemHandler;
 use App\Api\V1\Handlers\ListHandler;
 use App\Api\V1\Handlers\MemberHandler;
 use App\Api\V1\Handlers\MessageHandler;
 use App\Api\V1\Handlers\NotificationHandler;
+use App\Domain\Lists\Actions\SuggestItemDetails;
 use App\Domain\Lists\Projections\ListProjection;
+use App\Domain\Lists\Validation\ItemRules;
+use App\Models\UserAiKey;
 use App\Support\ProviderAdministration;
 use Bherila\McpLaravelBridge\Capabilities\Effect;
 use Bherila\McpLaravelBridge\Capabilities\McpBinding;
@@ -41,6 +47,7 @@ final class Operations
     public const array SHARED_LIMITERS = [
         'members.invite' => 'api-invites',
         'members.resend' => 'api-invites',
+        'admin.members.invite' => 'api-invites',
         'push.subscriptions.create' => 'push-subscriptions',
         'push.subscriptions.delete' => 'push-subscriptions',
         'notifications.preferences.update' => 'notification-preferences',
@@ -98,6 +105,11 @@ final class Operations
         $preferences = self::preferencesSchema();
         $listId = Schema::id('The list id.');
         $itemId = Schema::id('The item id.');
+        $giftId = Schema::id('The gift id, from a list\'s gifts.');
+        $giftFields = [
+            'name' => Schema::string(200, 'What you got them, for example "Blue rain jacket".', min: 1),
+            'notes' => Schema::string(1000, nullable: true),
+        ];
         $memberId = ['type' => ['integer', 'string'], 'description' => 'The member id.', 'maxLength' => 26, 'minimum' => 1];
         $listFields = [
             'title' => Schema::string(120, 'For example "Katherine\'s birthday list 2027".', min: 1),
@@ -112,6 +124,9 @@ final class Operations
             'price_estimate_cents' => Schema::integer('Estimated price in minor units.', nullable: true),
             'currency' => Schema::string(3, 'ISO 4217 code; defaults to USD.', min: 3),
             'notes' => Schema::string(5000, nullable: true),
+            'specs' => ['anyOf' => [self::specsSchema(), ['type' => 'null']], 'description' => 'Structured details such as Size or Colour, in display order. Replaces every detail; send [] or null to clear them.'],
+            'priority' => Schema::enum(ItemRules::PRIORITIES, 'How much you want it: high shows as "Most wanted", low as "Just an idea". Defaults to normal.'),
+            'substitutes' => Schema::enum(ItemRules::SUBSTITUTES, 'exact_only: only this exact item; similar_ok: something similar is fine; null: not said.', nullable: true),
             'quantity' => Schema::integer('How many are wanted, for example 8 place settings.', 1, 1000),
         ];
         $empty = Schema::object([]);
@@ -119,6 +134,14 @@ final class Operations
         $ownerId = Schema::integer('The user id returned by admin_users_search. This person must own the named list.', 1);
         $adminRead = new Requirement(['lists:read'], permissions: [ProviderAdministration::PERMISSION]);
         $adminWrite = new Requirement(['lists:write'], permissions: [ProviderAdministration::PERMISSION]);
+        $inviteEmails = Schema::list(Schema::string(254, min: 3), 20);
+        $inviteNote = Schema::string(1000, nullable: true);
+        $role = Schema::enum(self::ROLES, 'guest (the default for an invitation) sees and claims gifts; owner co-owns the list and never sees claims.');
+        $adminMembers = new Requirement(['members:write'], permissions: [ProviderAdministration::PERMISSION]);
+        $inviteResult = Schema::object([
+            'members' => Schema::list($member, 20),
+            'failed' => Schema::list(Schema::object(['email' => Schema::string(254), 'code' => Schema::enum(['already_member', 'invalid', 'rate_limited']), 'message' => Schema::string(500)], ['email', 'code', 'message']), 20, 'Addresses not invited, each with a code and the reason.'),
+        ], ['members', 'failed']);
 
         return [
             self::op('context.get', 'Get context', 'Who you are, the scopes this credential carries, and which operations are withheld from it and why. Call this first.',
@@ -151,6 +174,17 @@ final class Operations
             self::op('admin.items.reorder', 'Order items for another user', 'Reorder all items on a list the selected user owns. Administrator only; audited.',
                 Effect::LocalWrite, $adminWrite, 'POST', '/admin/users/{user}/lists/{list}/items/reorder', [AdminSetupHandler::class, 'reorder'],
                 Schema::object(['user' => $ownerId, 'list' => $listId, 'item_ids' => Schema::list($itemId, 2000)], ['user', 'list', 'item_ids']), $none, idempotent: true),
+            self::op('admin.members.list', 'List members for another user', 'Who is on a list the selected user owns, with each member\'s id, role and invitation status. Administrator only.',
+                Effect::Read, new Requirement(['members:read'], permissions: [ProviderAdministration::PERMISSION]), 'GET', '/admin/users/{user}/lists/{list}/members', [AdminSetupHandler::class, 'members'],
+                Schema::object(['user' => $ownerId, 'list' => $listId], ['user', 'list']), self::data(Schema::list($member, 1000))),
+            self::op('admin.members.invite', 'Invite people for another user', 'Invite people by email to a list the selected user owns, as that owner: each gets an invitation email from them, as a guest or (role owner) a co-owner. Confirm the owner, list, addresses and role first. Administrator only; audited.',
+                Effect::ExternalWrite, $adminMembers, 'POST', '/admin/users/{user}/lists/{list}/members', [AdminSetupHandler::class, 'invite'],
+                Schema::object(['user' => $ownerId, 'list' => $listId, 'emails' => $inviteEmails, 'note' => $inviteNote, 'role' => $role], ['user', 'list', 'emails']), self::data($inviteResult), [201]),
+            self::op('admin.members.update', 'Change a member\'s role for another user', 'Make a member of a list the selected user owns a co-owner or a guest. An owner never sees claims, a co-owner included; the list\'s last owner cannot be made a guest. Find member ids with admin.members.list. Administrator only; audited.',
+                Effect::LocalWrite, $adminMembers, 'PUT', '/admin/users/{user}/lists/{list}/members/{member}', [AdminSetupHandler::class, 'updateMember'],
+                Schema::object(['user' => $ownerId, 'list' => $listId, 'member' => $memberId, 'role' => $role], ['user', 'list', 'member', 'role']), self::data($member), idempotent: true),
+            self::op('admin.settings.get', 'Get deployment settings', 'The deployment\'s environment settings, each as set or not set, with a value shown only when it is harmless (never a key, secret, password or token), and what they add up to: the duplicate check, code mode, MCP, mail and the queue. Administrator only.',
+                Effect::Read, $adminRead, 'GET', '/admin/settings', [AdminSettingsHandler::class, 'show'], $empty, self::data(self::adminSettingsSchema())),
 
             self::op('lists.list', 'List lists', 'Your own lists (mine) and the lists shared with you (shared). Your own lists never show claim data.',
                 Effect::Read, new Requirement(['lists:read']), 'GET', '/lists', [ListHandler::class, 'index'], $empty,
@@ -180,6 +214,12 @@ final class Operations
             self::op('items.reorder', 'Reorder items', 'Set the order of a list\'s items: every item id, first to last.',
                 Effect::LocalWrite, new Requirement(['lists:write']), 'POST', '/lists/{list}/items/reorder', [ItemHandler::class, 'reorder'],
                 Schema::object(['list' => $listId, 'item_ids' => Schema::list($itemId, 2000)], ['list', 'item_ids']), $none, idempotent: true),
+            self::op('items.suggest_details', 'Suggest item details', 'Details (Size, Colour, ...) you already used on items of lists you own, newest first, with up to '.SuggestItemDetails::VALUES_PER_NAME.' values each, to reuse when adding an item.',
+                Effect::Read, new Requirement(['lists:read']), 'GET', '/item-detail-suggestions', [ItemHandler::class, 'suggestDetails'], $empty,
+                self::data(Schema::list(Schema::object([
+                    'name' => Schema::string(ItemRules::SPEC_NAME_MAX),
+                    'values' => Schema::list(Schema::string(ItemRules::SPEC_VALUE_MAX), SuggestItemDetails::VALUES_PER_NAME),
+                ], ['name', 'values']), SuggestItemDetails::NAMES))),
             self::op('items.follow', 'Follow item', 'Get emails and pushes for new messages on an item.',
                 Effect::LocalWrite, new Requirement(['notifications:write']), 'POST', '/items/{item}/follow', [ItemHandler::class, 'follow'],
                 Schema::object(['item' => $itemId], ['item']), $none, idempotent: true),
@@ -191,9 +231,31 @@ final class Operations
                 Effect::LocalWrite, new Requirement(['claims:write']), 'POST', '/items/{item}/claim', [ClaimHandler::class, 'claim'],
                 Schema::object(['item' => $itemId, 'quantity' => Schema::integer('How many you will get. Defaults to 1.', 1, 1000)], ['item']),
                 self::data($item), idempotent: true),
+            self::op('claims.update', 'Mark claim done', 'Mark an item you claimed as done (bought, wrapped or given), or not done. Other guests see it; the owners never do.',
+                Effect::LocalWrite, new Requirement(['claims:write']), 'PUT', '/items/{item}/claim', [ClaimHandler::class, 'update'],
+                Schema::object(['item' => $itemId, 'done' => Schema::boolean('True once you have it; false to undo.')], ['item', 'done']),
+                self::data($item), idempotent: true),
             self::op('claims.release', 'Put item back', 'Withdraw your claim on an item, so someone else can get it.',
                 Effect::LocalWrite, new Requirement(['claims:write']), 'DELETE', '/items/{item}/claim', [ClaimHandler::class, 'release'],
                 Schema::object(['item' => $itemId], ['item']), self::data($item), idempotent: true),
+            self::op('gifts.create', 'Record another gift', 'Record something you got the owner that is not on the list, so the other guests do not buy it too. The owners never see it.',
+                Effect::LocalWrite, new Requirement(['claims:write']), 'POST', '/lists/{list}/gifts', [GiftHandler::class, 'store'],
+                Schema::object(['list' => $listId, ...$giftFields], ['list', 'name']), self::data(self::giftSchema()), [201]),
+            self::op('gifts.update', 'Edit another gift', 'Change a gift you recorded.',
+                Effect::LocalWrite, new Requirement(['claims:write']), 'PUT', '/gifts/{gift}', [GiftHandler::class, 'update'],
+                Schema::object(['gift' => $giftId, ...$giftFields], ['gift']), self::data(self::giftSchema()), idempotent: true),
+            self::op('gifts.delete', 'Remove another gift', 'Remove a gift you recorded.',
+                Effect::Destructive, new Requirement(['claims:write']), 'DELETE', '/gifts/{gift}', [GiftHandler::class, 'destroy'],
+                Schema::object(['gift' => $giftId], ['gift']), self::data(Schema::object(['id' => $giftId, 'removed' => Schema::boolean()], ['id', 'removed'])), idempotent: true),
+            self::op('gifts.matches.create', 'Suggest a gift match', 'Say an item on the list may be another gift a guest already got (a gift id from the list\'s gifts). The giver then links or dismisses it. Guests only.',
+                Effect::LocalWrite, new Requirement(['claims:write']), 'POST', '/gifts/{gift}/matches', [GiftHandler::class, 'propose'],
+                Schema::object(['gift' => $giftId, 'item' => $itemId, 'reason' => Schema::string(500, 'Why they look like the same thing.', nullable: true)], ['gift', 'item']), self::data(self::matchSchema()), [201]),
+            self::op('gifts.matches.dismiss', 'Dismiss a gift match', 'The gift you recorded is not that item. It is not suggested again.',
+                Effect::LocalWrite, new Requirement(['claims:write']), 'POST', '/gift-matches/{match}/dismiss', [GiftHandler::class, 'dismiss'],
+                Schema::object(['match' => Schema::id('The match id, from a list\'s gift_matches.')], ['match']), self::data(self::matchSchema()), idempotent: true),
+            self::op('gifts.link', 'Link a gift to an item', 'The item on the list is the other gift you recorded: it becomes your claim on the item, marked done, and the gift entry goes away. Only the giver can link.',
+                Effect::LocalWrite, new Requirement(['claims:write']), 'POST', '/gifts/{gift}/link', [GiftHandler::class, 'link'],
+                Schema::object(['gift' => $giftId, 'item' => $itemId], ['gift', 'item']), self::data($item)),
 
             self::op('messages.list', 'List messages', 'An item\'s conversation, as your role lets you see it. Each message names its audience.',
                 Effect::Read, new Requirement(['lists:read']), 'GET', '/items/{item}/messages', [MessageHandler::class, 'index'],
@@ -209,14 +271,14 @@ final class Operations
                 Schema::object(['list' => $listId], ['list']), self::data(Schema::list($member, 1000))),
             self::op('members.invite', 'Invite people', 'Invite people to a list you own by email. Each gets an invitation email.',
                 Effect::ExternalWrite, new Requirement(['members:write']), 'POST', '/lists/{list}/members', [MemberHandler::class, 'store'],
-                Schema::object(['list' => $listId, 'emails' => Schema::list(Schema::string(254, min: 3), 20), 'note' => Schema::string(1000, nullable: true)], ['list', 'emails']),
-                self::data(Schema::object([
-                    'members' => Schema::list($member, 20),
-                    'failed' => Schema::list(Schema::object(['email' => Schema::string(254), 'code' => Schema::enum(['already_member', 'invalid', 'rate_limited']), 'message' => Schema::string(500)], ['email', 'code', 'message']), 20, 'Addresses not invited, each with a code and the reason.'),
-                ], ['members', 'failed'])), [201]),
+                Schema::object(['list' => $listId, 'emails' => $inviteEmails, 'note' => $inviteNote, 'role' => $role], ['list', 'emails']),
+                self::data($inviteResult), [201]),
             self::op('members.resend', 'Resend invitation', 'Send a member who has not joined their invitation again.',
                 Effect::ExternalWrite, new Requirement(['members:write']), 'POST', '/lists/{list}/members/{member}/resend', [MemberHandler::class, 'resend'],
                 Schema::object(['list' => $listId, 'member' => $memberId], ['list', 'member']), self::data($member)),
+            self::op('members.update', 'Change member role', 'Make a member of a list you own a co-owner or a guest. An owner never sees claims, a co-owner included; the list\'s last owner cannot be made a guest.',
+                Effect::LocalWrite, new Requirement(['members:write']), 'PUT', '/lists/{list}/members/{member}', [MemberHandler::class, 'update'],
+                Schema::object(['list' => $listId, 'member' => $memberId, 'role' => $role], ['list', 'member', 'role']), self::data($member), idempotent: true),
             self::op('members.remove', 'Remove member', 'Take someone off a list you own.',
                 Effect::Destructive, new Requirement(['members:write']), 'DELETE', '/lists/{list}/members/{member}', [MemberHandler::class, 'destroy'],
                 Schema::object(['list' => $listId, 'member' => $memberId], ['list', 'member']), $none),
@@ -231,6 +293,18 @@ final class Operations
                     'shared_list_titles' => Schema::list(Schema::string(120), 5, 'A few of those lists\' titles.'),
                 ], ['user_id', 'name', 'email', 'shared_list_count', 'shared_list_titles']), 8))),
 
+            self::op('ai_key.get', 'Get your AI key', 'Whether you set your own model key for the duplicate check (whether a new item is one of your other gifts), and which provider. The key itself is never returned.',
+                Effect::Read, new Requirement(['claims:write']), 'GET', '/me/ai-key', [AiKeyHandler::class, 'show'], $empty, self::data(self::aiKeySchema())),
+            self::op('ai_key.update', 'Set your AI key', 'Set your own model key (anthropic, gemini or bedrock) for the duplicate check, used when the site\'s key is blank or over its monthly budget. Stored encrypted.',
+                Effect::LocalWrite, new Requirement(['claims:write']), 'PUT', '/me/ai-key', [AiKeyHandler::class, 'update'],
+                Schema::object([
+                    'provider' => Schema::enum(UserAiKey::PROVIDERS),
+                    'api_key' => Schema::string(500, 'The key. Never returned.', min: 8),
+                    'model' => Schema::string(100, 'A model id; blank for the site\'s default for that provider.', nullable: true),
+                    'region' => Schema::string(32, 'bedrock only, for example us-east-1.', nullable: true),
+                ], ['provider', 'api_key']), self::data(self::aiKeySchema()), idempotent: true),
+            self::op('ai_key.delete', 'Remove your AI key', 'Forget your own model key.',
+                Effect::Destructive, new Requirement(['claims:write']), 'DELETE', '/me/ai-key', [AiKeyHandler::class, 'destroy'], $empty, self::data(self::aiKeySchema()), idempotent: true),
             self::op('notifications.preferences.get', 'Get notification preferences', 'Which notifications you get, by email and by push.',
                 Effect::Read, new Requirement(['notifications:read']), 'GET', '/notification-preferences', [NotificationHandler::class, 'show'],
                 $empty, self::data($preferences)),
@@ -254,6 +328,8 @@ final class Operations
     public const array OCCASIONS = ['birthday', 'christmas', 'wedding', 'baby_shower', 'mothers_day', 'fathers_day', 'anniversary', 'other'];
 
     public const array AUDIENCES = ['guests', 'everyone'];
+
+    public const array ROLES = ['guest', 'owner'];
 
     public const array NOTIFICATION_TYPES = ['messages', 'invitations', 'new_items', 'reminders'];
 
@@ -369,7 +445,79 @@ final class Operations
             'available_count' => Schema::integer('Guests only: units still available across all items.'),
             'total_quantity' => Schema::integer('Guests only: units wanted across all items.'),
             'my_claim_count' => Schema::integer('Guests only: units you claimed.'),
+            'gifts' => Schema::list(self::giftSchema(), 1000, 'Guests only: other gifts guests got the owner that are not on the list.'),
+            'gift_matches' => Schema::list(self::matchSchema(), 1000, 'Guests only: items that may be one of those gifts, waiting for the giver to link or dismiss.'),
         ], [...self::LIST_REQUIRED, 'items']);
+    }
+
+    /** @return array<string, mixed> */
+    private static function adminSettingsSchema(): array
+    {
+        $nullableString = static fn (int $max): array => Schema::string($max, nullable: true);
+
+        return Schema::object([
+            'release' => ['anyOf' => [Schema::object(['id' => $nullableString(100), 'commit' => $nullableString(100), 'created_at' => $nullableString(100)], ['id', 'commit', 'created_at']), ['type' => 'null']], 'description' => 'The deployed release, when the deploy left its marker.'],
+            'runtime' => Schema::object([
+                'php' => Schema::string(50),
+                'laravel' => Schema::string(50),
+                'environment' => Schema::string(50),
+                'debug' => Schema::boolean(),
+                'config_cached' => Schema::boolean('Whether configuration is cached: then a .env edit takes effect only after php artisan config:cache.'),
+                'env_file' => Schema::boolean('Whether the .env file could be read.'),
+            ], ['php', 'laravel', 'environment', 'debug', 'config_cached', 'env_file']),
+            'features' => Schema::list(Schema::object([
+                'name' => Schema::string(100),
+                'status' => Schema::enum(['on', 'off', 'partial']),
+                'detail' => Schema::string(1000),
+            ], ['name', 'status', 'detail']), 20),
+            'settings' => Schema::list(Schema::object([
+                'key' => Schema::string(200),
+                'set' => Schema::boolean(),
+                'value' => Schema::string(300, 'Shown only for a harmless setting; null when hidden or not set.', nullable: true),
+                'hidden' => Schema::boolean('Set, but its value is not shown.'),
+                'in_file' => Schema::boolean('Whether the .env file names it.'),
+            ], ['key', 'set', 'value', 'hidden', 'in_file']), 1000),
+        ], ['release', 'runtime', 'features', 'settings']);
+    }
+
+    /** @return array<string, mixed> */
+    private static function aiKeySchema(): array
+    {
+        return Schema::object([
+            'configured' => Schema::boolean(),
+            'provider' => ['type' => ['string', 'null'], 'enum' => [...UserAiKey::PROVIDERS, null]],
+            'model' => Schema::string(100, nullable: true),
+            'region' => Schema::string(32, nullable: true),
+            'key_ends_with' => Schema::string(4, 'The key\'s last four characters.', nullable: true),
+            'updated_at' => ['type' => ['string', 'null'], 'format' => 'date-time'],
+        ], ['configured', 'provider', 'model', 'region', 'key_ends_with', 'updated_at']);
+    }
+
+    /** @return array<string, mixed> */
+    private static function matchSchema(): array
+    {
+        return Schema::object([
+            'id' => Schema::id('The match id.'),
+            'gift_id' => Schema::id('The gift id.'),
+            'item_id' => Schema::id('The item id.'),
+            'source' => Schema::enum(['check', 'guest'], 'check: the duplicate check; guest: a guest or their agent.'),
+            'reason' => Schema::string(500, nullable: true),
+            'dismissed' => Schema::boolean(),
+            'created_at' => Schema::dateTime(),
+        ], ['id', 'gift_id', 'item_id', 'source', 'reason', 'dismissed', 'created_at']);
+    }
+
+    /** @return array<string, mixed> */
+    private static function giftSchema(): array
+    {
+        return Schema::object([
+            'id' => Schema::id('The gift id.'),
+            'name' => Schema::string(200),
+            'notes' => Schema::string(1000, nullable: true),
+            'user' => self::personSchema(),
+            'mine' => Schema::boolean('You recorded it.'),
+            'created_at' => Schema::dateTime(),
+        ], ['id', 'name', 'notes', 'user', 'mine', 'created_at']);
     }
 
     /** @return array<string, mixed> */
@@ -383,6 +531,9 @@ final class Operations
             'price_estimate_cents' => Schema::integer(nullable: true),
             'currency' => Schema::string(3),
             'notes' => Schema::string(5000, nullable: true),
+            'specs' => self::specsSchema(),
+            'priority' => Schema::enum(ItemRules::PRIORITIES),
+            'substitutes' => Schema::enum(ItemRules::SUBSTITUTES, nullable: true),
             'quantity' => Schema::integer(min: 1),
             'position' => Schema::integer(),
             'created_at' => Schema::dateTime(),
@@ -393,13 +544,29 @@ final class Operations
                 'quantity' => Schema::integer(min: 1),
                 'created_at' => Schema::dateTime(),
                 'mine' => Schema::boolean(),
-            ], ['user', 'quantity', 'created_at', 'mine']), 1000, 'Guests only.'),
+                'done' => Schema::boolean('Bought, wrapped or given.'),
+            ], ['user', 'quantity', 'created_at', 'mine', 'done']), 1000, 'Guests only.'),
             'claimed_quantity' => Schema::integer('Guests only: units claimed by anyone.'),
             'available' => Schema::integer('Guests only: quantity minus every claim.'),
             'following' => Schema::boolean('Guests only: you get its new messages.'),
             'my_claim_quantity' => Schema::integer('Guests only: how many you claimed.'),
+            'my_claim_done' => Schema::boolean('Guests only: you marked your claim done.'),
             'message_count' => Schema::integer('Guests only: messages in both audiences.'),
-        ], ['id', 'list_id', 'name', 'url', 'price_estimate_cents', 'currency', 'notes', 'quantity', 'position', 'question_count']);
+        ], ['id', 'list_id', 'name', 'url', 'price_estimate_cents', 'currency', 'notes', 'specs', 'priority', 'substitutes', 'quantity', 'position', 'question_count']);
+    }
+
+    /**
+     * An item's details: ordered {name, value} pairs such as Size: M, Colour: navy.
+     *
+     * @return array<string, mixed>
+     */
+    private static function specsSchema(): array
+    {
+        return Schema::list(Schema::object([
+            'name' => Schema::string(ItemRules::SPEC_NAME_MAX, 'What the detail is, for example Size, Colour, Brand or Model. Unique per item, ignoring case.', min: 1),
+            'value' => Schema::string(ItemRules::SPEC_VALUE_MAX, 'For example M, navy, or "10.5 wide".', min: 1),
+            'flexible' => Schema::boolean('Something close to this value is fine ("or similar"). Defaults to false.'),
+        ], ['name', 'value']), ItemRules::MAX_SPECS);
     }
 
     /** @return array<string, mixed> */

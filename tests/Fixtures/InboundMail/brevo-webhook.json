@@ -1,0 +1,51 @@
+{
+    "items": [
+        {
+            "Uuid": [
+                "6f1c2a4e-8d3b-4c2f-9a51-0b7e5d9c1a11"
+            ],
+            "MessageId": "<CAGmail0042+brevo@mail.example.test>",
+            "InReplyTo": "<m.01jdemo0000000000000000001@reply.example.test>",
+            "From": {
+                "Name": "Gary Guest",
+                "Address": "Gary@Example.test"
+            },
+            "To": [
+                {
+                    "Name": "Gwen via Wishlist",
+                    "Address": "r-{{TOKEN}}@reply.example.test"
+                }
+            ],
+            "Recipients": [
+                "r-{{TOKEN}}@reply.example.test"
+            ],
+            "Cc": [],
+            "ReplyTo": null,
+            "SentAtDate": "Mon, 30 Nov 2026 11:15:02 -0500",
+            "Subject": "Re: Dutch oven · Birthday list",
+            "RawHtmlBody": "<div dir=\"ltr\">I&#39;m in for $40 too. Sage it is!</div><br><div class=\"gmail_quote\"><div dir=\"ltr\" class=\"gmail_attr\">On Mon, Nov 30, 2026 at 11:02 AM Gwen via Wishlist wrote:<br></div><blockquote class=\"gmail_quote\">Sage or navy?</blockquote></div>\n",
+            "RawTextBody": "I'm in for $40 too. Sage it is!\n\nOn Mon, Nov 30, 2026 at 11:02 AM Gwen via Wishlist <\nr-{{TOKEN}}@reply.example.test> wrote:\n\n> Sage or navy?\n>\n> Open the conversation\n",
+            "ExtractedMarkdownMessage": "I'm in for $40 too. Sage it is!  \n",
+            "ExtractedMarkdownSignature": null,
+            "SpamScore": 0.4,
+            "Attachments": [],
+            "Headers": {
+                "Return-Path": "<gary@example.test>",
+                "Received": [
+                    "from mail-relay.example.test (mail-relay.example.test [192.0.2.10]) by inbound.brevo.example.test with ESMTPS id 7115220256 for <r-{{TOKEN}}@reply.example.test>; Mon, 30 Nov 2026 16:15:04 +0000 (UTC)",
+                    "by mail.example.test with SMTP id a65so390247otc.8 for <r-{{TOKEN}}@reply.example.test>; Mon, 30 Nov 2026 08:15:03 -0800 (PST)"
+                ],
+                "DKIM-Signature": "v=1; a=rsa-sha256; c=relaxed/relaxed; d=example.test; s=sel; h=From:To:Subject:Date:Message-ID; bh=CgBV/y5azQ9uDe+uFDrdGKiTQx6DwkxdL1XwOip9ZEU=; b=i4YJj1RFryuXbHDh8E9oKZv3",
+                "MIME-Version": "1.0",
+                "References": "<t.0123456789abcdef@reply.example.test> <m.01jdemo0000000000000000001@reply.example.test>",
+                "In-Reply-To": "<m.01jdemo0000000000000000001@reply.example.test>",
+                "From": "Gary Guest <Gary@Example.test>",
+                "Date": "Mon, 30 Nov 2026 11:15:02 -0500",
+                "Message-ID": "<CAGmail0042+brevo@mail.example.test>",
+                "Subject": "Re: Dutch oven · Birthday list",
+                "To": "Gwen via Wishlist <r-{{TOKEN}}@reply.example.test>",
+                "Content-Type": "multipart/alternative"
+            }
+        }
+    ]
+}

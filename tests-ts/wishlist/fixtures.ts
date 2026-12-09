@@ -12,12 +12,16 @@ export function guestItem(overrides: Partial<GuestItem> = {}): GuestItem {
     price_estimate_cents: 19000,
     currency: 'USD',
     notes: 'The waterproof one.',
+    specs: [],
+    priority: 'normal',
+    substitutes: null,
     quantity: 1,
     position: 1,
     question_count: 0,
     claims: [],
     available: 1,
     my_claim_quantity: 0,
+    my_claim_done: false,
     message_count: 0,
     ...overrides,
   };
@@ -30,7 +34,7 @@ export function claimedByOther(overrides: Partial<GuestItem> = {}): GuestItem {
   return guestItem({
     id: '01JDEXAMPLE0000000000ITEM2',
     name: 'Ceramic pour-over coffee set',
-    claims: [{ user: { id: 99, name: SENTINEL_CLAIMER }, quantity: 1, created_at: '2026-11-28T10:00:00Z', mine: false }],
+    claims: [{ user: { id: 99, name: SENTINEL_CLAIMER }, quantity: 1, created_at: '2026-11-28T10:00:00Z', mine: false, done: false }],
     available: 0,
     message_count: 3,
     ...overrides,
@@ -51,7 +55,7 @@ const base = {
 };
 
 export function guestList(items: GuestItem[] = [guestItem(), claimedByOther()]): GuestList {
-  return { ...base, role: 'guest', items };
+  return { ...base, role: 'guest', items, gifts: [], gift_matches: [] };
 }
 
 /**

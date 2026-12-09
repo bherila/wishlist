@@ -30,6 +30,7 @@ final class TemplateRouteSurfaces implements SurfaceRegistrations
             'route:notifications.preferences.get' => OwnerSurface::probe(fn (F $f, TestCase $t) => $t->actingAs($f->owner)->getJson('/notifications/preferences')),
             'route:notifications.preferences.update' => OwnerSurface::exempt('Writes the caller\'s own switches; returns only them (same shape as .get, which is probed).'),
             'route:settings.notifications' => OwnerSurface::probe(fn (F $f, TestCase $t) => $t->actingAs($f->owner)->get('/settings/notifications')),
+            'route:admin.settings' => OwnerSurface::probe(fn (F $f, TestCase $t) => $t->actingAs($f->owner)->get('/admin/settings')),
             'route:push.subscriptions.create' => OwnerSurface::exempt('Stores the caller\'s own push endpoint; no list data.'),
             'route:push.subscriptions.delete' => OwnerSurface::exempt('Deletes the caller\'s own push endpoint; no list data.'),
         ];

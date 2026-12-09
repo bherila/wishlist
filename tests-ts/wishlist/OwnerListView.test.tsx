@@ -9,11 +9,11 @@ const noop = () => {};
 describe('OwnerListView (defence in depth)', () => {
   it('renders no claim UI even when the payload carries claims', () => {
     const { container } = render(
-      <OwnerListView list={leakyOwnerList()} onAddItem={noop} onEditItem={noop} onRemoveItem={noop} onInvite={noop} />,
+      <OwnerListView list={leakyOwnerList()} onAddItem={noop} onEditItem={noop} onInvite={noop} />,
     );
     const text = container.textContent ?? '';
 
-    expect(screen.getByText('Surprise mode is on')).toBeInTheDocument();
+    expect(screen.getByText('Surprise mode is on.')).toBeInTheDocument();
     expect(screen.getByText('Ceramic pour-over coffee set')).toBeInTheDocument();
 
     expect(text).not.toContain(SENTINEL_CLAIMER);
@@ -26,9 +26,10 @@ describe('OwnerListView (defence in depth)', () => {
     expect(container.querySelector('[role="progressbar"]')).toBeNull();
   });
 
-  it('offers edit and remove for every item', () => {
-    render(<OwnerListView list={leakyOwnerList()} onAddItem={noop} onEditItem={noop} onRemoveItem={noop} onInvite={noop} />);
+  it('offers edit for every item (removing lives in the editor)', () => {
+    render(<OwnerListView list={leakyOwnerList()} onAddItem={noop} onEditItem={noop} onInvite={noop} />);
     expect(screen.getByRole('button', { name: 'Edit Ceramic pour-over coffee set' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Remove E-reader with warm light' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Edit E-reader with warm light' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Remove / })).toBeNull();
   });
 });

@@ -9,13 +9,13 @@ use App\Domain\Lists\Mail\ListThreads;
 use App\Domain\Lists\Mail\ThreadMessages;
 use App\Domain\Lists\MessageRecipients;
 use App\Domain\Lists\Push\MessagePush;
+use App\Mail\Outbound;
 use App\Mail\Recipients\RecipientPolicy;
 use App\Mail\ThreadMessageMail;
 use App\Models\ItemMessage;
 use App\Push\SendsPush;
 use App\Support\Mail\Audience;
 use Illuminate\Contracts\Queue\ShouldQueue;
-use Illuminate\Support\Facades\Mail;
 
 /**
  * A new message (a person's, or a system notice such as "… changed this item after you claimed
@@ -61,7 +61,7 @@ final class SendMessageNotifications implements ShouldQueue
             if (! $allowed->has($follower->userId)) {
                 continue;
             }
-            Mail::queue(new ThreadMessageMail(
+            Outbound::send(new ThreadMessageMail(
                 $follower->ownerSide ? $data->forOwnerSide() : $data,
                 $this->threads->recipient($follower, $item, $audience),
             ));
