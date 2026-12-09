@@ -18,6 +18,10 @@ use InvalidArgumentException;
 /**
  * Removing a pending member (no account yet) revokes their invitation at the identity provider,
  * so the sign-up link stops admitting them, and drops the stored copy of the link.
+ *
+ * It is keyed to the member row and the invitation the removal ended, never the address: if the
+ * row was restored by a re-invitation before this ran (a queued retry during a provider outage),
+ * it does nothing, and a removal's stale revoke never touches a newer invitation or its link.
  */
 final class RevokeProviderInvitation implements ShouldQueue
 {
@@ -29,11 +33,14 @@ final class RevokeProviderInvitation implements ShouldQueue
 
     public function handle(MemberRemoved $event): void
     {
+        $invitationId = $event->providerInvitationId;
         $member = ListMember::query()->find($event->member->id);
-        if ($member === null || $member->user_id !== null || $member->provider_invitation_id === null) {
+        if ($invitationId === null || $member === null || $member->removed_at === null || $member->user_id !== null) {
             return;
         }
-        $member->forceFill(['provider_invitation_link' => null])->save();
+        if ($member->provider_invitation_id === $invitationId) {
+            $member->forceFill(['provider_invitation_link' => null])->save();
+        }
 
         $actor = $event->remover->oauth_subject;
         if ($actor === null) {
@@ -41,7 +48,7 @@ final class RevokeProviderInvitation implements ShouldQueue
         }
 
         try {
-            $this->invitations->revoke($actor, $member->provider_invitation_id);
+            $this->invitations->revoke($actor, $invitationId);
         } catch (ApplicationInvitationNotFound|ApplicationInvitationConflict) {
             // Already gone, or accepted (then sign-in binds nothing: the row is removed).
         } catch (ApplicationInvitationUnavailable|ApplicationInvitationRateLimited $busy) {

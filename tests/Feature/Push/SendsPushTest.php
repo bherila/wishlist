@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Push;
 
+use App\Jobs\DeliverPush;
 use App\Models\NotificationPreference;
 use App\Models\PushSubscription;
 use App\Models\User;
@@ -90,6 +91,28 @@ class SendsPushTest extends TestCase
 
         $this->assertSame(1, $queued);
         $this->assertSame([$guest->id], array_column($this->sent, 'user'));
+    }
+
+    public function test_a_disabled_account_gets_no_push_even_if_the_policy_allows_it(): void
+    {
+        [$enabled, $disabled] = [$this->userWithDevice(), $this->userWithDevice()];
+        $disabled->forceFill(['disabled_at' => now()])->save();
+
+        $queued = app(SendsPush::class)->toUsers([$enabled, $disabled], $this->message(), $this->policy($enabled, $disabled));
+
+        $this->assertSame(1, $queued);
+        $this->assertSame([$enabled->id], array_column($this->sent, 'user'));
+    }
+
+    public function test_a_push_queued_before_the_account_was_disabled_is_not_delivered(): void
+    {
+        $user = $this->userWithDevice();
+        $subscription = PushSubscription::query()->where('user_id', $user->id)->sole();
+        $user->forceFill(['disabled_at' => now()])->save();
+
+        (new DeliverPush($subscription->id, '{"title":"t"}'))->handle(app(WebPushTransport::class));
+
+        $this->assertSame([], $this->sent);
     }
 
     public function test_preferences_are_honoured(): void

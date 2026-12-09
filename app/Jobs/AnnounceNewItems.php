@@ -12,6 +12,7 @@ use App\Mail\NewItemsMail;
 use App\Mail\Outbound;
 use App\Models\Item;
 use App\Models\ListMember;
+use App\Models\NotificationDelivery;
 use App\Models\NotificationPreference;
 use App\Models\User;
 use App\Models\WishList;
@@ -58,46 +59,62 @@ final class AnnounceNewItems implements ShouldBeUniqueUntilProcessing, ShouldQue
             return;
         }
 
+        // The list's marker is only the floor: it moves after every guest has been handled, and
+        // each guest's own sent-marker (NotificationDelivery) says what they have already been
+        // told, so a retry after a failure part-way through tells the rest and nobody twice.
         $marker = 'new-items-announced:'.$list->id;
-        $lastId = Cache::get($marker);
+        $floor = Cache::get($marker);
         $items = $list->items()
-            ->when(is_string($lastId),
-                fn ($q) => $q->where('id', '>', $lastId),
+            ->when(is_string($floor),
+                fn ($q) => $q->where('id', '>', $floor),
                 fn ($q) => $q->where('created_at', '>=', now()->subHours(self::FALLBACK_HOURS)))
             ->orderBy('id')
             ->get();
         if ($items->isEmpty()) {
             return;
         }
-        Cache::forever($marker, $items->last()->id);
 
         $guests = $this->guests($list);
-        if ($guests === []) {
-            return;
-        }
-
-        /** @var list<Item> $ordered */
-        $ordered = $items->sortBy('position')->values()->all();
-        $names = array_map(fn (Item $item): string => $item->name, $ordered);
         $ownerName = $list->owners()->whereNotNull('user_id')->with('user')->orderBy('id')->first()->user->name ?? 'The owner';
+        // Guests-lane policy: refuses an owner even if one slipped into the list.
+        $policy = new AudiencePushPolicy($list, MessageAudience::Guests);
 
         foreach ($guests as $guest) {
-            if (NotificationPreference::forUser($guest)->wants(NotificationType::NewItems, 'email')) {
-                Outbound::send(new NewItemsMail(new NewItemsData(
-                    recipientEmail: $guest->email,
-                    recipientName: $guest->name,
-                    ownerName: $ownerName,
-                    listTitle: $list->title,
-                    itemNames: array_slice($names, 0, self::NAMED),
-                    moreCount: max(0, count($names) - self::NAMED),
-                    listUrl: route('lists.show', $list->id),
-                    settingsUrl: route('settings.notifications'),
-                )));
+            $preferences = NotificationPreference::forUser($guest);
+            foreach (['email', 'push'] as $channel) {
+                if (! $preferences->wants(NotificationType::NewItems, $channel)) {
+                    continue;
+                }
+                $told = NotificationDelivery::markFor(NotificationDelivery::NEW_ITEMS, $list->id, $guest, $channel);
+                /** @var list<Item> $fresh */
+                $fresh = array_values($items->filter(fn (Item $item): bool => $told === null || strcmp($item->id, $told) > 0)->all());
+                if ($fresh === []) {
+                    continue;
+                }
+
+                usort($fresh, fn (Item $a, Item $b): int => $a->position <=> $b->position);
+                if ($channel === 'email') {
+                    $names = array_map(fn (Item $item): string => $item->name, $fresh);
+                    Outbound::send(new NewItemsMail(new NewItemsData(
+                        recipientEmail: $guest->email,
+                        recipientName: $guest->name,
+                        ownerName: $ownerName,
+                        listTitle: $list->title,
+                        itemNames: array_slice($names, 0, self::NAMED),
+                        moreCount: max(0, count($names) - self::NAMED),
+                        listUrl: route('lists.show', $list->id),
+                        settingsUrl: route('settings.notifications'),
+                    )));
+                } else {
+                    $push->toUsers([$guest], (new NewItemsPush($list, $fresh))->toPushMessage(), $policy);
+                }
+
+                // Written only once the send above returned: a throw leaves it, and the retry resends.
+                NotificationDelivery::record(NotificationDelivery::NEW_ITEMS, $list->id, $guest, $channel, $items->last()->id);
             }
         }
 
-        // Guests-lane policy: refuses an owner even if one slipped into the list.
-        $push->toUsers($guests, (new NewItemsPush($list, $ordered))->toPushMessage(), new AudiencePushPolicy($list, MessageAudience::Guests));
+        Cache::forever($marker, $items->last()->id);
     }
 
     /**

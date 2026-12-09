@@ -1,13 +1,13 @@
 import { Check, Mail, Plus, X } from 'lucide-react';
-import { type FormEvent, type KeyboardEvent, useEffect, useState } from 'react';
+import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from 'react';
 
-import type { InviteFailure, InviteFailureCode, InviteResult, InviteSuggestion, Member } from '@/api/types';
+import type { InviteFailure, InviteFailureCode, InviteResult, InviteSuggestion, Member, MemberInvitation } from '@/api/types';
 import { Button } from '@/components/ui/button';
 import { ApiError } from '@/fetchWrapper';
 import { cn } from '@/lib/utils';
 
 import { Avatar } from './Avatar';
-import { formatTimestamp } from './format';
+import { MemberRow } from './MemberRow';
 import { errorText, Field, Notice, SheetDialog, textareaClass } from './Sheet';
 
 export interface InviteClient {
@@ -16,6 +16,8 @@ export interface InviteClient {
   listMembers: () => Promise<Member[]>;
   resend: (member: Member) => Promise<unknown>;
   remove: (member: Member) => Promise<unknown>;
+  /** The web-only invitation state of a pending member, with the sign-up link for the inviter alone. */
+  invitation: (member: Member) => Promise<MemberInvitation>;
 }
 
 interface InviteDialogProps {
@@ -83,11 +85,10 @@ function shareLine(s: InviteSuggestion): string {
   return `On ${s.shared_list_count} lists with you${titles ? ` · ${titles}${s.shared_list_count > 2 ? '…' : ''}` : ''}`;
 }
 
-function memberStatus(m: Member): string {
-  if (m.status === 'joined') return 'Joined';
-  if (m.status === 'pending_signup') return 'Sign-up invite sent';
-  return m.invited_at ? `Invited ${formatTimestamp(m.invited_at).split(',')[0]} · not opened` : 'Invited · not opened';
-}
+/** Pending members whose invitation state is looked up when the dialog opens (the route is rate limited). */
+const INVITATION_LOOKUPS = 20;
+
+const isPendingSignup = (m: Member) => m.status === 'pending_signup' || m.status === 'retrying';
 
 export function InviteDialog({ open, onOpenChange, listTitle, client }: InviteDialogProps) {
   const [query, setQuery] = useState('');
@@ -100,6 +101,7 @@ export function InviteDialog({ open, onOpenChange, listTitle, client }: InviteDi
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState<Result[]>([]);
+  const [invitations, setInvitations] = useState<Record<string, MemberInvitation>>({});
 
   useEffect(() => {
     if (!open) return;
@@ -107,6 +109,50 @@ export function InviteDialog({ open, onOpenChange, listTitle, client }: InviteDi
     client.listMembers().then(setMembers, (e: unknown) => setError(errorText(e)));
     client.suggest('').then(setSuggested, () => setSuggested([]));
   }, [open, client]);
+
+  // Each pending sign-up's delivery state, and its link when this viewer asked for it: looked up
+  // once per member while the dialog is open (a resend refreshes its own).
+  const looked = useRef(new Set<string>());
+  useEffect(() => {
+    if (!open) {
+      looked.current = new Set();
+      return;
+    }
+    for (const m of members.filter(isPendingSignup).slice(0, INVITATION_LOOKUPS)) {
+      const id = String(m.id);
+      if (looked.current.has(id)) continue;
+      looked.current.add(id);
+      client.invitation(m).then(
+        (inv) => setInvitations((prev) => ({ ...prev, [id]: inv })),
+        () => looked.current.delete(id),
+      );
+    }
+  }, [open, client, members]);
+
+  /** Resends, then refreshes the list and this member's invitation state. False when it failed. */
+  async function resend(m: Member): Promise<boolean> {
+    try {
+      await client.resend(m);
+      const fresh = await client.listMembers();
+      setMembers(fresh);
+      const row = fresh.find((x) => x.id === m.id);
+      if (row && isPendingSignup(row)) {
+        const inv = await client.invitation(row);
+        setInvitations((prev) => ({ ...prev, [String(row.id)]: inv }));
+      }
+      return true;
+    } catch (e) {
+      setError(errorText(e));
+      return false;
+    }
+  }
+
+  function remove(m: Member) {
+    client.remove(m).then(
+      () => setMembers((prev) => prev.filter((x) => x.id !== m.id)),
+      (e: unknown) => setError(errorText(e)),
+    );
+  }
 
   useEffect(() => {
     const q = query.trim();
@@ -336,51 +382,15 @@ export function InviteDialog({ open, onOpenChange, listTitle, client }: InviteDi
         <h2 id='inv-people' className='text-lg font-semibold'>
           On this list · {members.length}
         </h2>
-        <ul className='m-0 flex list-none flex-col gap-1 p-0'>
+        <ul className='m-0 flex list-none flex-col divide-y divide-border p-0'>
           {members.map((m) => (
-            <li key={m.id} className='flex flex-wrap items-center gap-3 py-1.5'>
-              <Avatar name={m.name ?? m.email} size='lg' className='size-9 text-[13px]' />
-              <span className='flex min-w-0 flex-1 flex-col'>
-                <span className='truncate text-[15px] font-medium text-foreground'>{m.name ?? m.email}</span>
-                <span className='truncate text-[13px] text-muted-foreground'>{m.name ? m.email : 'Needs to create an account'}</span>
-              </span>
-              <span
-                className={cn(
-                  'rounded-full px-2.5 py-0.5 text-[13px] font-medium',
-                  m.status === 'joined' ? 'bg-success text-success-foreground' : 'bg-secondary text-secondary-foreground',
-                )}
-              >
-                {m.role === 'owner' ? 'Owner' : memberStatus(m)}
-              </span>
-              {m.role !== 'owner' ? (
-                <span className='flex gap-1'>
-                  {m.status !== 'joined' ? (
-                    <Button
-                      variant='outline'
-                      size='sm'
-                      className='h-11 sm:h-9'
-                      onClick={() => void client.resend(m).catch((e: unknown) => setError(errorText(e)))}
-                    >
-                      Resend
-                    </Button>
-                  ) : null}
-                  <Button
-                    variant='ghost'
-                    size='icon'
-                    className='size-11'
-                    aria-label={`Remove ${m.name ?? m.email} from this list`}
-                    onClick={() =>
-                      void client.remove(m).then(
-                        () => setMembers((prev) => prev.filter((x) => x.id !== m.id)),
-                        (e: unknown) => setError(errorText(e)),
-                      )
-                    }
-                  >
-                    <X className='size-4' />
-                  </Button>
-                </span>
-              ) : null}
-            </li>
+            <MemberRow
+              key={m.id}
+              member={m}
+              invitation={invitations[String(m.id)] ?? null}
+              onResend={resend}
+              onRemove={remove}
+            />
           ))}
         </ul>
       </section>

@@ -310,7 +310,8 @@ export interface MessageInput {
 // Members and invitations
 // ---------------------------------------------------------------------------
 
-export type MemberStatus = 'joined' | 'invited' | 'pending_signup';
+/** `retrying` is shown to owners only: no account yet, and the sign-up invitation is waiting on the identity provider. */
+export type MemberStatus = 'joined' | 'invited' | 'pending_signup' | 'retrying';
 
 export interface Member {
   id: number | string;
@@ -335,6 +336,22 @@ export interface InviteSuggestion {
 export interface InviteInput {
   emails: string[];
   note?: string | null;
+}
+
+/** How the identity provider took a pending member's sign-up invitation. */
+export type InvitationDelivery = 'sent' | 'link_only' | 'retrying' | 'failed';
+
+/**
+ * `GET /lists/{list}/members/{member}/invitation`: a web-only, owner-only route, not an API
+ * operation. `link` is the provider's sign-up link, a bearer credential returned only to the
+ * owner whose request produced it, and null for everyone else.
+ */
+export interface MemberInvitation {
+  member_id: number | string;
+  status: MemberStatus | 'removed';
+  delivery: InvitationDelivery | null;
+  retryable: boolean;
+  link: string | null;
 }
 
 /** Why `members.invite` did not invite an address. */

@@ -17,8 +17,9 @@ final class DeliverPush implements ShouldQueue
 
     public function handle(WebPushTransport $transport): void
     {
-        $subscription = PushSubscription::query()->find($this->subscriptionId);
-        if ($subscription === null) {
+        $subscription = PushSubscription::query()->with('user')->find($this->subscriptionId);
+        // An account disabled after the push was queued gets nothing (SendsPush checks it first).
+        if ($subscription === null || $subscription->user === null || ! $subscription->user->canLogin()) {
             return;
         }
 

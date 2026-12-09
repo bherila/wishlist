@@ -12,6 +12,10 @@ Artisan::command('inspire', function () {
 Schedule::command('inbound-mail:poll')->everyMinute()->withoutOverlapping(10);
 Schedule::command('inbound-mail:prune')->daily();
 
+// The week-before reminder (docs/DOMAIN.md): once a day, to guests of lists dated a week out.
+// Idempotent per (list, guest, date), so a rerun or an overlap reminds nobody twice.
+Schedule::command('lists:send-reminders')->dailyAt('16:00')->withoutOverlapping(60);
+
 // The duplicate check's mailbox (config/duplicate_check.php): apply answers guests' own AI
 // clients submitted, and drop expired requests.
 Schedule::command('genai:mcp:deliver')->everyMinute()->withoutOverlapping(10);
