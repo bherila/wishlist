@@ -1,11 +1,14 @@
-import { Trash2 } from 'lucide-react';
-import { type FormEvent, useEffect, useState } from 'react';
+import { Lightbulb, Shuffle, Star, Target, Trash2 } from 'lucide-react';
+import { type FormEvent, type ReactNode, useEffect, useState } from 'react';
 
-import type { ItemInput, OwnerItem } from '@/api/types';
+import type { DetailSuggestion, ItemInput, ItemPriority, ItemSubstitutes, OwnerItem } from '@/api/types';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { cn } from '@/lib/utils';
 
 import { parsePriceToCents } from './format';
+import { PRIORITY_LABELS, SUBSTITUTES_LABELS } from './ItemBadges';
+import { type SpecRow, SpecsEditor, specsFromRows, toSpecRows } from './ItemSpecs';
 import { errorText, Field, fieldClass, SheetDialog, textareaClass } from './Sheet';
 
 interface ItemEditorDialogProps {
@@ -16,16 +19,22 @@ interface ItemEditorDialogProps {
   item: OwnerItem | null;
   onSave: (input: ItemInput) => Promise<unknown>;
   onRemove?: (item: OwnerItem) => Promise<unknown>;
+  /** Details the owner used before, offered again (items.suggest_details). */
+  detailSuggestions?: DetailSuggestion[];
 }
 
-export function ItemEditorDialog({ open, onOpenChange, listTitle, item, onSave, onRemove }: ItemEditorDialogProps) {
+export function ItemEditorDialog({ open, onOpenChange, listTitle, item, onSave, onRemove, detailSuggestions }: ItemEditorDialogProps) {
   const [name, setName] = useState('');
   const [url, setUrl] = useState('');
   const [price, setPrice] = useState('');
   const [notes, setNotes] = useState('');
+  const [specRows, setSpecRows] = useState<SpecRow[]>([]);
+  const [priority, setPriority] = useState<ItemPriority>('normal');
+  const [substitutes, setSubstitutes] = useState<ItemSubstitutes | null>(null);
   const [quantity, setQuantity] = useState('1');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [confirmRemove, setConfirmRemove] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -33,8 +42,12 @@ export function ItemEditorDialog({ open, onOpenChange, listTitle, item, onSave, 
     setUrl(item?.url ?? '');
     setPrice(item?.price_estimate_cents != null ? String(item.price_estimate_cents / 100) : '');
     setNotes(item?.notes ?? '');
+    setSpecRows(toSpecRows(item?.specs));
+    setPriority(item?.priority ?? 'normal');
+    setSubstitutes(item?.substitutes ?? null);
     setQuantity(String(item?.quantity ?? 1));
     setError(null);
+    setConfirmRemove(false);
   }, [open, item]);
 
   async function submit(e: FormEvent) {
@@ -45,9 +58,20 @@ export function ItemEditorDialog({ open, onOpenChange, listTitle, item, onSave, 
     if (cents === undefined) return setError('Enter the price as a number, like 420 or 19.99.');
     if (!Number.isFinite(qty) || qty < 1) return setError('Quantity must be 1 or more.');
     if (url.trim() !== '' && !/^https?:\/\//i.test(url.trim())) return setError('Links start with https://');
+    const specs = specsFromRows(specRows);
+    if (typeof specs === 'string') return setError(specs);
     setSaving(true);
     try {
-      await onSave({ name: name.trim(), url: url.trim() || null, price_estimate_cents: cents, notes: notes.trim() || null, quantity: qty });
+      await onSave({
+        name: name.trim(),
+        url: url.trim() || null,
+        price_estimate_cents: cents,
+        notes: notes.trim() || null,
+        specs,
+        priority,
+        substitutes,
+        quantity: qty,
+      });
       onOpenChange(false);
     } catch (err) {
       setError(errorText(err));
@@ -62,9 +86,33 @@ export function ItemEditorDialog({ open, onOpenChange, listTitle, item, onSave, 
         <Field id='ie-name' label='What is it?'>
           <Input id='ie-name' className={fieldClass} value={name} maxLength={200} onChange={(e) => setName(e.target.value)} required />
         </Field>
-        <Field id='ie-link' label='Link' optional hint='Paste the page for the exact one you want. It opens as-is, with nothing added.'>
+
+        <ChoiceGroup<ItemPriority>
+          label='How much do you want it?'
+          value={priority}
+          onChange={(v) => setPriority(v ?? 'normal')}
+          options={[
+            ['high', PRIORITY_LABELS.high, <Star key='i' className='fill-current' aria-hidden='true' />],
+            ['normal', PRIORITY_LABELS.normal, null],
+            ['low', PRIORITY_LABELS.low, <Lightbulb key='i' aria-hidden='true' />],
+          ]}
+        />
+
+        <Field id='ie-link' label='Link' optional hint='Paste the page for the one you mean. It opens as-is, with nothing added.'>
           <Input id='ie-link' className={fieldClass} type='url' inputMode='url' maxLength={2048} value={url} onChange={(e) => setUrl(e.target.value)} />
         </Field>
+
+        <ChoiceGroup<ItemSubstitutes>
+          label='Does it have to be this exact one?'
+          optional
+          value={substitutes}
+          onChange={setSubstitutes}
+          options={[
+            ['exact_only', SUBSTITUTES_LABELS.exact_only, <Target key='i' aria-hidden='true' />],
+            ['similar_ok', SUBSTITUTES_LABELS.similar_ok, <Shuffle key='i' aria-hidden='true' />],
+          ]}
+        />
+
         <div className='grid grid-cols-[1fr_7rem] gap-4'>
           <Field id='ie-price' label='Estimated price' optional>
             <div className='relative'>
@@ -78,8 +126,11 @@ export function ItemEditorDialog({ open, onOpenChange, listTitle, item, onSave, 
             <Input id='ie-qty' className={fieldClass} type='number' inputMode='numeric' min={1} max={999} value={quantity} onChange={(e) => setQuantity(e.target.value)} />
           </Field>
         </div>
-        <Field id='ie-notes' label='Anything else they should know?' optional hint='Size, colour, model, or "any of these is fine".'>
-          <textarea id='ie-notes' className={textareaClass} rows={4} maxLength={5000} value={notes} onChange={(e) => setNotes(e.target.value)} />
+
+        <SpecsEditor rows={specRows} onChange={setSpecRows} suggestions={detailSuggestions ?? []} allFlexible={substitutes === 'similar_ok'} />
+
+        <Field id='ie-notes' label='Anything else they should know?' optional hint='For example where you saw it, or "any of these is fine".'>
+          <textarea id='ie-notes' className={textareaClass} rows={3} maxLength={5000} value={notes} onChange={(e) => setNotes(e.target.value)} />
         </Field>
         {error ? (
           <p role='alert' className='m-0 text-sm text-destructive'>
@@ -90,14 +141,15 @@ export function ItemEditorDialog({ open, onOpenChange, listTitle, item, onSave, 
           {item && onRemove ? (
             <Button
               type='button'
-              variant='ghost'
-              className='h-11 text-destructive hover:text-destructive'
+              variant={confirmRemove ? 'destructive' : 'ghost'}
+              className={cn('h-11', !confirmRemove && 'text-destructive hover:text-destructive')}
               onClick={() => {
+                if (!confirmRemove) return setConfirmRemove(true);
                 void onRemove(item).then(() => onOpenChange(false), (err: unknown) => setError(errorText(err)));
               }}
             >
               <Trash2 aria-hidden='true' />
-              Remove from list
+              {confirmRemove ? 'Yes, remove it' : 'Remove from list'}
             </Button>
           ) : (
             <span />
@@ -113,5 +165,47 @@ export function ItemEditorDialog({ open, onOpenChange, listTitle, item, onSave, 
         </div>
       </form>
     </SheetDialog>
+  );
+}
+
+interface ChoiceGroupProps<T extends string> {
+  label: string;
+  optional?: boolean;
+  value: T | null;
+  /** With `optional`, choosing the selected option again clears it (null). */
+  onChange: (value: T | null) => void;
+  options: Array<[T, string, ReactNode]>;
+}
+
+/** A row of toggle pills, one selected at most. */
+function ChoiceGroup<T extends string>({ label, optional, value, onChange, options }: ChoiceGroupProps<T>) {
+  const id = `ie-choice-${label.replace(/\W+/g, '-').toLowerCase()}`;
+  return (
+    <div role='group' aria-labelledby={id} className='flex flex-col gap-2'>
+      <span id={id} className='text-[15px] font-semibold text-foreground'>
+        {label}
+        {optional ? <span className='ml-1 font-normal text-muted-foreground'>(optional)</span> : null}
+      </span>
+      <div className='flex flex-wrap gap-2'>
+        {options.map(([option, text, icon]) => {
+          const selected = value === option;
+          return (
+            <button
+              key={option}
+              type='button'
+              aria-pressed={selected}
+              onClick={() => onChange(selected && optional ? null : option)}
+              className={cn(
+                'inline-flex min-h-11 items-center gap-1.5 rounded-full border px-4 text-sm font-semibold transition-colors [&_svg]:size-4',
+                selected ? 'border-inverse bg-inverse text-inverse-foreground' : 'border-input bg-card text-foreground hover:bg-accent',
+              )}
+            >
+              {icon}
+              {text}
+            </button>
+          );
+        })}
+      </div>
+    </div>
   );
 }

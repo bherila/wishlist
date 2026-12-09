@@ -15,7 +15,9 @@ use App\Api\V1\Handlers\ListHandler;
 use App\Api\V1\Handlers\MemberHandler;
 use App\Api\V1\Handlers\MessageHandler;
 use App\Api\V1\Handlers\NotificationHandler;
+use App\Domain\Lists\Actions\SuggestItemDetails;
 use App\Domain\Lists\Projections\ListProjection;
+use App\Domain\Lists\Validation\ItemRules;
 use App\Models\UserAiKey;
 use App\Support\ProviderAdministration;
 use Bherila\McpLaravelBridge\Capabilities\Effect;
@@ -122,6 +124,9 @@ final class Operations
             'price_estimate_cents' => Schema::integer('Estimated price in minor units.', nullable: true),
             'currency' => Schema::string(3, 'ISO 4217 code; defaults to USD.', min: 3),
             'notes' => Schema::string(5000, nullable: true),
+            'specs' => ['anyOf' => [self::specsSchema(), ['type' => 'null']], 'description' => 'Structured details such as Size or Colour, in display order. Replaces every detail; send [] or null to clear them.'],
+            'priority' => Schema::enum(ItemRules::PRIORITIES, 'How much you want it: high shows as "Most wanted", low as "Just an idea". Defaults to normal.'),
+            'substitutes' => Schema::enum(ItemRules::SUBSTITUTES, 'exact_only: only this exact item; similar_ok: something similar is fine; null: not said.', nullable: true),
             'quantity' => Schema::integer('How many are wanted, for example 8 place settings.', 1, 1000),
         ];
         $empty = Schema::object([]);
@@ -209,6 +214,12 @@ final class Operations
             self::op('items.reorder', 'Reorder items', 'Set the order of a list\'s items: every item id, first to last.',
                 Effect::LocalWrite, new Requirement(['lists:write']), 'POST', '/lists/{list}/items/reorder', [ItemHandler::class, 'reorder'],
                 Schema::object(['list' => $listId, 'item_ids' => Schema::list($itemId, 2000)], ['list', 'item_ids']), $none, idempotent: true),
+            self::op('items.suggest_details', 'Suggest item details', 'Details (Size, Colour, ...) you already used on items of lists you own, newest first, with up to '.SuggestItemDetails::VALUES_PER_NAME.' values each, to reuse when adding an item.',
+                Effect::Read, new Requirement(['lists:read']), 'GET', '/item-detail-suggestions', [ItemHandler::class, 'suggestDetails'], $empty,
+                self::data(Schema::list(Schema::object([
+                    'name' => Schema::string(ItemRules::SPEC_NAME_MAX),
+                    'values' => Schema::list(Schema::string(ItemRules::SPEC_VALUE_MAX), SuggestItemDetails::VALUES_PER_NAME),
+                ], ['name', 'values']), SuggestItemDetails::NAMES))),
             self::op('items.follow', 'Follow item', 'Get emails and pushes for new messages on an item.',
                 Effect::LocalWrite, new Requirement(['notifications:write']), 'POST', '/items/{item}/follow', [ItemHandler::class, 'follow'],
                 Schema::object(['item' => $itemId], ['item']), $none, idempotent: true),
@@ -520,6 +531,9 @@ final class Operations
             'price_estimate_cents' => Schema::integer(nullable: true),
             'currency' => Schema::string(3),
             'notes' => Schema::string(5000, nullable: true),
+            'specs' => self::specsSchema(),
+            'priority' => Schema::enum(ItemRules::PRIORITIES),
+            'substitutes' => Schema::enum(ItemRules::SUBSTITUTES, nullable: true),
             'quantity' => Schema::integer(min: 1),
             'position' => Schema::integer(),
             'created_at' => Schema::dateTime(),
@@ -538,7 +552,21 @@ final class Operations
             'my_claim_quantity' => Schema::integer('Guests only: how many you claimed.'),
             'my_claim_done' => Schema::boolean('Guests only: you marked your claim done.'),
             'message_count' => Schema::integer('Guests only: messages in both audiences.'),
-        ], ['id', 'list_id', 'name', 'url', 'price_estimate_cents', 'currency', 'notes', 'quantity', 'position', 'question_count']);
+        ], ['id', 'list_id', 'name', 'url', 'price_estimate_cents', 'currency', 'notes', 'specs', 'priority', 'substitutes', 'quantity', 'position', 'question_count']);
+    }
+
+    /**
+     * An item's details: ordered {name, value} pairs such as Size: M, Colour: navy.
+     *
+     * @return array<string, mixed>
+     */
+    private static function specsSchema(): array
+    {
+        return Schema::list(Schema::object([
+            'name' => Schema::string(ItemRules::SPEC_NAME_MAX, 'What the detail is, for example Size, Colour, Brand or Model. Unique per item, ignoring case.', min: 1),
+            'value' => Schema::string(ItemRules::SPEC_VALUE_MAX, 'For example M, navy, or "10.5 wide".', min: 1),
+            'flexible' => Schema::boolean('Something close to this value is fine ("or similar"). Defaults to false.'),
+        ], ['name', 'value']), ItemRules::MAX_SPECS);
     }
 
     /** @return array<string, mixed> */

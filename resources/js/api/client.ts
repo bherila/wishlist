@@ -12,6 +12,7 @@ import type {
   AiKeyStatus,
   Context,
   DeploymentSettings,
+  DetailSuggestion,
   Envelope,
   Gift,
   GiftInput,
@@ -44,6 +45,7 @@ export const paths = {
   items: (list: Ulid) => `${BASE}/lists/${seg(list)}/items`,
   item: (item: Ulid) => `${BASE}/items/${seg(item)}`,
   itemsReorder: (list: Ulid) => `${BASE}/lists/${seg(list)}/items/reorder`,
+  detailSuggestions: () => `${BASE}/item-detail-suggestions`,
   claim: (item: Ulid) => `${BASE}/items/${seg(item)}/claim`,
   gifts: (list: Ulid) => `${BASE}/lists/${seg(list)}/gifts`,
   aiKey: () => `${BASE}/me/ai-key`,
@@ -102,6 +104,8 @@ export const api = {
   updateItem: (item: Ulid, input: Partial<ItemInput>) => put<OwnerItem>(paths.item(item), input),
   /** `items.delete` */
   deleteItem: (item: Ulid) => del<null>(paths.item(item)),
+  /** Details the viewer used before on lists they own, to offer again in the item editor. */
+  suggestItemDetails: () => get<DetailSuggestion[]>(paths.detailSuggestions()),
   /** `items.reorder` */
   reorderItems: (list: Ulid, itemIds: Ulid[]) => post<null>(paths.itemsReorder(list), { item_ids: itemIds }),
 
