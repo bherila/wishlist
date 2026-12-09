@@ -10,6 +10,7 @@ use App\Domain\Lists\Projections\Projections;
 use App\Domain\Lists\Push\EventReminderPush;
 use App\Mail\Data\EventReminderData;
 use App\Mail\EventReminderMail;
+use App\Mail\Outbound;
 use App\Models\ListMember;
 use App\Models\NotificationDelivery;
 use App\Models\NotificationPreference;
@@ -18,7 +19,6 @@ use App\Models\WishList;
 use App\Push\NotificationType;
 use App\Push\SendsPush;
 use Carbon\CarbonImmutable;
-use Illuminate\Support\Facades\Mail;
 
 /**
  * The week-before reminder: for each open list whose `event_date` is DAYS_AHEAD days from today,
@@ -56,7 +56,7 @@ final class SendEventReminders
                     }
 
                     if ($channel === 'email') {
-                        Mail::queue(self::mailFor($viewer));
+                        Outbound::send(self::mailFor($viewer));
                     } else {
                         // Guests-lane policy: refuses an owner even if one slipped into the list.
                         $push->toUsers([$guest], (new EventReminderPush($viewer))->toPushMessage(), new AudiencePushPolicy($list, MessageAudience::Guests));
