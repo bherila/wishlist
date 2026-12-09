@@ -13,6 +13,8 @@ export function guestItem(overrides: Partial<GuestItem> = {}): GuestItem {
     currency: 'USD',
     notes: 'The waterproof one.',
     specs: [],
+    priority: 'normal',
+    substitutes: null,
     quantity: 1,
     position: 1,
     question_count: 0,

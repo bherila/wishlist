@@ -3,6 +3,7 @@
 namespace App\Domain\Lists\Validation;
 
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rule;
 
 /** Validation for item fields, shared by CreateItem and UpdateItem. */
 final class ItemRules
@@ -13,6 +14,26 @@ final class ItemRules
     public const SPEC_NAME_MAX = 40;
 
     public const SPEC_VALUE_MAX = 200;
+
+    /** How much the owner wants it; `normal` is the default and shows no badge. */
+    public const PRIORITIES = ['high', 'normal', 'low'];
+
+    /** Whether something similar will do; null means the owner has not said. */
+    public const SUBSTITUTES = ['exact_only', 'similar_ok'];
+
+    /**
+     * An item's details as projected: every detail with its `flexible` flag, never null.
+     *
+     * @param  list<array{name: string, value: string, flexible?: bool}>|null  $specs
+     * @return list<array{name: string, value: string, flexible: bool}>
+     */
+    public static function present(?array $specs): array
+    {
+        return array_map(
+            fn (array $spec): array => ['name' => $spec['name'], 'value' => $spec['value'], 'flexible' => (bool) ($spec['flexible'] ?? false)],
+            $specs ?? [],
+        );
+    }
 
     /**
      * @param  array<string, mixed>  $input
@@ -30,9 +51,12 @@ final class ItemRules
             'currency' => 'sometimes|string|size:3|alpha|uppercase',
             'notes' => 'sometimes|nullable|string|max:5000',
             'specs' => 'sometimes|nullable|list|max:'.self::MAX_SPECS,
-            'specs.*' => 'required|array:name,value|size:2',
+            'specs.*' => 'required|array:name,value,flexible|between:2,3',
             'specs.*.name' => 'required|string|max:'.self::SPEC_NAME_MAX.'|distinct:ignore_case',
             'specs.*.value' => 'required|string|max:'.self::SPEC_VALUE_MAX,
+            'specs.*.flexible' => 'sometimes|boolean',
+            'priority' => ['sometimes', 'string', Rule::in(self::PRIORITIES)],
+            'substitutes' => ['sometimes', 'nullable', 'string', Rule::in(self::SUBSTITUTES)],
             'quantity' => 'sometimes|integer|min:1|max:1000',
         ], [
             'specs.max' => 'An item can have at most '.self::MAX_SPECS.' details.',
@@ -42,9 +66,9 @@ final class ItemRules
         ])->validate();
 
         if (array_key_exists('specs', $data)) {
-            // Keep only the two known keys, in order; no details is stored as null.
+            // Keep only the known keys, in order; no details is stored as null.
             $specs = array_map(
-                fn (array $spec): array => ['name' => (string) $spec['name'], 'value' => (string) $spec['value']],
+                fn (array $spec): array => ['name' => (string) $spec['name'], 'value' => (string) $spec['value'], 'flexible' => (bool) ($spec['flexible'] ?? false)],
                 is_array($data['specs']) ? array_values($data['specs']) : [],
             );
             $data['specs'] = $specs === [] ? null : $specs;

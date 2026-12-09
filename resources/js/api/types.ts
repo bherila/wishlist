@@ -103,6 +103,20 @@ export interface ListsIndex {
 export interface ItemSpec {
   name: string;
   value: string;
+  /** Something close to this value is fine ("or similar"). */
+  flexible?: boolean;
+}
+
+/** How much the owner wants an item. `normal` shows no badge. */
+export type ItemPriority = 'high' | 'normal' | 'low';
+
+/** Whether something similar will do; null when the owner has not said. */
+export type ItemSubstitutes = 'exact_only' | 'similar_ok';
+
+/** A detail the owner used before, with the values they gave it, newest first. */
+export interface DetailSuggestion {
+  name: string;
+  values: string[];
 }
 
 export interface OwnerItem {
@@ -115,6 +129,8 @@ export interface OwnerItem {
   notes: string | null;
   /** Structured details in display order; empty when there are none. */
   specs: ItemSpec[];
+  priority: ItemPriority;
+  substitutes: ItemSubstitutes | null;
   quantity: number;
   position: number;
   /** Count of `everyone`-audience messages: questions to the owner and answers. */
@@ -244,6 +260,8 @@ export interface ItemInput {
   notes?: string | null;
   /** Replaces every detail; `[]` or null clears them. */
   specs?: ItemSpec[] | null;
+  priority?: ItemPriority;
+  substitutes?: ItemSubstitutes | null;
   quantity?: number;
 }
 

@@ -54,8 +54,8 @@ final class MailAdaptersTest extends WiringTestCase
         $message = ItemMessage::query()->create(['item_id' => $this->item->id, 'author_id' => $this->guest->id, 'audience' => MessageAudience::Guests, 'body' => 'Which colour?', 'source' => MessageSource::Web]);
         $this->assertSame('about $45', app(ThreadMessages::class)->data($message)->itemDetail);
 
-        $this->item->update(['specs' => [['name' => 'Size', 'value' => '5.5 qt'], ['name' => 'Colour', 'value' => 'Cerise']]]);
-        $this->assertSame('Size: 5.5 qt · Colour: Cerise · about $45', app(ThreadMessages::class)->data($message->refresh())->itemDetail);
+        $this->item->update(['specs' => [['name' => 'Size', 'value' => '5.5 qt'], ['name' => 'Colour', 'value' => 'Cerise', 'flexible' => true]]]);
+        $this->assertSame('Size: 5.5 qt · Colour: Cerise (or similar) · about $45', app(ThreadMessages::class)->data($message->refresh())->itemDetail);
     }
 
     public function test_a_guest_reply_posts_in_the_token_audience_through_post_message(): void

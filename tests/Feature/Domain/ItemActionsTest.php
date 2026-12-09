@@ -8,6 +8,7 @@ use App\Domain\Lists\Actions\CreateItem;
 use App\Domain\Lists\Actions\DeleteItem;
 use App\Domain\Lists\Actions\ListMessages;
 use App\Domain\Lists\Actions\ReorderItems;
+use App\Domain\Lists\Actions\SuggestItemDetails;
 use App\Domain\Lists\Actions\UpdateItem;
 use App\Domain\Lists\Events\ItemAdded;
 use App\Domain\Lists\Events\ItemChangedAfterClaim;
@@ -57,11 +58,11 @@ final class ItemActionsTest extends DomainTestCase
             'name' => 'Rain jacket',
             'specs' => [['name' => ' Size ', 'value' => ' M '], ['name' => 'Colour', 'value' => 'Navy']],
         ]);
-        $this->assertSame([['name' => 'Size', 'value' => 'M'], ['name' => 'Colour', 'value' => 'Navy']], $created['specs']);
+        $this->assertSame([['name' => 'Size', 'value' => 'M', 'flexible' => false], ['name' => 'Colour', 'value' => 'Navy', 'flexible' => false]], $created['specs']);
 
         $item = Item::query()->findOrFail((string) $created['id']);
-        $updated = app(UpdateItem::class)->handle($this->owner, $item, ['specs' => [['name' => 'Colour', 'value' => 'Olive']]]);
-        $this->assertSame([['name' => 'Colour', 'value' => 'Olive']], $updated['specs']);
+        $updated = app(UpdateItem::class)->handle($this->owner, $item, ['specs' => [['name' => 'Colour', 'value' => 'Olive', 'flexible' => true]]]);
+        $this->assertSame([['name' => 'Colour', 'value' => 'Olive', 'flexible' => true]], $updated['specs']);
         $this->assertSame(['specs'], ListEvent::query()->where('item_id', $item->id)->latest('id')->firstOrFail()->data['fields'] ?? null);
 
         $cleared = app(UpdateItem::class)->handle($this->owner, $item->refresh(), ['specs' => []]);
@@ -84,6 +85,7 @@ final class ItemActionsTest extends DomainTestCase
             'long value' => [$spec('Size', str_repeat('v', 201))],
             'duplicate name' => [$spec('Size'), $spec('size')],
             'extra key' => [['name' => 'Size', 'value' => 'M', 'price' => 1]],
+            'flexible not boolean' => [['name' => 'Size', 'value' => 'M', 'flexible' => 'maybe']],
             'not an object' => ['Size: M'],
         ] as $case => $specs) {
             try {
@@ -93,6 +95,50 @@ final class ItemActionsTest extends DomainTestCase
                 $this->addToAssertionCount(1);
             }
         }
+    }
+
+    public function test_priority_and_substitutes_default_change_and_are_validated(): void
+    {
+        Event::fake([ItemAdded::class]);
+
+        $plain = app(CreateItem::class)->handle($this->owner, $this->list, ['name' => 'Mugs']);
+        $this->assertSame(['normal', null], [$plain['priority'], $plain['substitutes']]);
+
+        $item = Item::query()->findOrFail((string) $plain['id']);
+        $updated = app(UpdateItem::class)->handle($this->owner, $item, ['priority' => 'high', 'substitutes' => 'exact_only']);
+        $this->assertSame(['high', 'exact_only'], [$updated['priority'], $updated['substitutes']]);
+
+        $cleared = app(UpdateItem::class)->handle($this->owner, $item->refresh(), ['substitutes' => null]);
+        $this->assertNull($cleared['substitutes']);
+
+        foreach ([['priority' => 'urgent'], ['priority' => null], ['substitutes' => 'maybe']] as $input) {
+            try {
+                app(UpdateItem::class)->handle($this->owner, $item->refresh(), $input);
+                $this->fail('Accepted '.json_encode($input));
+            } catch (ValidationException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+    }
+
+    public function test_detail_suggestions_come_from_lists_the_actor_owns_only(): void
+    {
+        Item::factory()->create(['list_id' => $this->list->id, 'specs' => [['name' => 'Size', 'value' => 'M'], ['name' => 'Colour', 'value' => 'Navy']]]);
+        $this->travel(1)->minutes();
+        Item::factory()->create(['list_id' => $this->list->id, 'specs' => [['name' => 'size', 'value' => 'L'], ['name' => 'Size2', 'value' => 'x']]]);
+        $this->travel(1)->minutes();
+        Item::factory()->create(['list_id' => $this->list->id, 'specs' => [['name' => 'Size', 'value' => 'm']]]);
+
+        $suggestions = app(SuggestItemDetails::class)->handle($this->owner);
+
+        $this->assertSame([
+            ['name' => 'Size', 'values' => ['m', 'L']],
+            ['name' => 'Size2', 'values' => ['x']],
+            ['name' => 'Colour', 'values' => ['Navy']],
+        ], $suggestions);
+        // A guest on the list, and a stranger, get nothing from it.
+        $this->assertSame([], app(SuggestItemDetails::class)->handle($this->guest));
+        $this->assertSame([], app(SuggestItemDetails::class)->handle($this->stranger));
     }
 
     public function test_a_guest_cannot_add_edit_delete_or_reorder(): void

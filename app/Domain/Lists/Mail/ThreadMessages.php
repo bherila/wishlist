@@ -2,6 +2,7 @@
 
 namespace App\Domain\Lists\Mail;
 
+use App\Domain\Lists\Validation\ItemRules;
 use App\Mail\Data\EarlierMessage;
 use App\Mail\Data\ThreadMailRecipient;
 use App\Mail\Data\ThreadMessageData;
@@ -86,7 +87,10 @@ final class ThreadMessages
     /** e.g. "Size: M · Colour: navy · about $45". */
     private static function itemDetail(Item $item): ?string
     {
-        $parts = array_map(fn (array $spec): string => $spec['name'].': '.$spec['value'], $item->specs ?? []);
+        $parts = array_map(
+            fn (array $spec): string => $spec['name'].': '.$spec['value'].($spec['flexible'] ? ' (or similar)' : ''),
+            ItemRules::present($item->specs),
+        );
         $parts[] = self::priceLabel($item);
         $detail = implode(' · ', array_filter($parts, fn (?string $part): bool => $part !== null));
 

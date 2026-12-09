@@ -9,6 +9,7 @@ import { cn } from '@/lib/utils';
 import { Avatar } from './Avatar';
 import { Composer } from './Composer';
 import { formatPrice, formatTimestamp, linkDomain, ownerNames, safeHref } from './format';
+import { ItemBadges } from './ItemBadges';
 import { ItemSpecList } from './ItemSpecs';
 import { PageError, PageLoading } from './PageState';
 import { ownerVisibleMessages, toOwnerItem } from './projection';
@@ -84,6 +85,7 @@ export function ItemThreadView({ listId, thread, onSend, onFollowChange }: ItemT
         <section aria-label='Item' className='flex flex-[1_1_18rem] flex-col gap-3 rounded-2xl border bg-card p-5'>
           <h1 className='text-2xl leading-tight font-bold tracking-tight'>{item.name}</h1>
           {price ? <p className='m-0 text-[15px]'>{price}</p> : null}
+          <ItemBadges item={item} className='self-start' />
           <ItemSpecList specs={item.specs ?? []} />
           {item.notes ? <p className='m-0 text-[15px] leading-relaxed text-foreground/80'>{item.notes}</p> : null}
           {href ? (

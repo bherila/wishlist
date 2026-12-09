@@ -1,10 +1,11 @@
-import { ChevronLeft, EyeOff, Link as LinkIcon, MessageCircleQuestion, Pencil, Plus, Trash2, UserPlus } from 'lucide-react';
+import { ChevronLeft, EyeOff, Link as LinkIcon, MessageCircleQuestion, Pencil, Plus, UserPlus } from 'lucide-react';
 
 import type { OwnerItem, OwnerList } from '@/api/types';
 import { Button } from '@/components/ui/button';
 
 import { Avatar } from './Avatar';
 import { formatEventDate, formatPrice, linkDomain, plural, safeHref } from './format';
+import { ItemBadges } from './ItemBadges';
 import { ItemSpecList } from './ItemSpecs';
 import { LinkedAppCard } from './LinkedAppCard';
 import { OccasionBadge } from './occasions';
@@ -15,8 +16,8 @@ interface OwnerListViewProps {
   /** Member names for the avatar stack, if the members list has loaded. */
   memberNames?: string[];
   onAddItem: () => void;
+  /** Opens the editor, which is also where an item is removed. */
   onEditItem: (item: OwnerItem) => void;
-  onRemoveItem: (item: OwnerItem) => void;
   onInvite: () => void;
 }
 
@@ -24,7 +25,7 @@ interface OwnerListViewProps {
  * The owner's view of their own list. It never renders claim UI: the list is re-projected
  * through `toOwnerList`, which drops any claim fields a payload might carry.
  */
-export function OwnerListView({ list: payload, memberNames = [], onAddItem, onEditItem, onRemoveItem, onInvite }: OwnerListViewProps) {
+export function OwnerListView({ list: payload, memberNames = [], onAddItem, onEditItem, onInvite }: OwnerListViewProps) {
   const list = toOwnerList(payload);
   const date = formatEventDate(list.event_date);
   const others = Math.max(0, list.member_count - list.owners.length);
@@ -60,15 +61,11 @@ export function OwnerListView({ list: payload, memberNames = [], onAddItem, onEd
         </div>
       </div>
 
-      <div className='flex items-start gap-3.5 rounded-2xl bg-info px-4.5 py-4 text-info-foreground'>
-        <EyeOff className='mt-0.5 size-5 shrink-0' aria-hidden='true' />
-        <div className='flex flex-col gap-0.5'>
-          <strong className='text-[15px]'>Surprise mode is on</strong>
-          <span className='text-sm leading-relaxed'>
-            The people you invite can see what's been claimed and talk about each item. You can't, so your gifts stay a surprise. Add or
-            change items any time.
-          </span>
-        </div>
+      <div className='flex items-start gap-3 rounded-2xl bg-info px-4 py-3 text-sm leading-relaxed text-info-foreground'>
+        <EyeOff className='mt-0.5 size-4.5 shrink-0' aria-hidden='true' />
+        <span>
+          <strong className='font-semibold'>Surprise mode is on.</strong> Your guests see what's claimed; you don't. Change items any time.
+        </span>
       </div>
 
       {list.linked_url ? <LinkedAppCard url={list.linked_url} /> : null}
@@ -95,7 +92,7 @@ export function OwnerListView({ list: payload, memberNames = [], onAddItem, onEd
 
       <ul className='m-0 flex list-none flex-col gap-3 p-0'>
         {list.items.map((item) => (
-          <OwnerItemCard key={item.id} item={item} onEdit={() => onEditItem(item)} onRemove={() => onRemoveItem(item)} />
+          <OwnerItemCard key={item.id} item={item} onEdit={() => onEditItem(item)} />
         ))}
         {list.items.length === 0 ? (
           <li className='flex flex-col items-center gap-3 rounded-2xl border border-dashed border-input px-5 py-10 text-center'>
@@ -114,19 +111,23 @@ export function OwnerListView({ list: payload, memberNames = [], onAddItem, onEd
 interface OwnerItemCardProps {
   item: OwnerItem;
   onEdit: () => void;
-  onRemove: () => void;
 }
 
-function OwnerItemCard({ item, onEdit, onRemove }: OwnerItemCardProps) {
+function OwnerItemCard({ item, onEdit }: OwnerItemCardProps) {
   const href = safeHref(item.url);
   const price = formatPrice(item.price_estimate_cents, item.currency);
   return (
-    <li className='flex items-start gap-3 rounded-2xl border bg-card p-4 sm:gap-5 sm:px-5.5 sm:py-5'>
+    <li className='flex items-start gap-3 rounded-2xl border bg-card p-4 text-foreground sm:gap-5 sm:px-5.5 sm:py-5'>
       <div className='flex min-w-0 flex-1 flex-col gap-2'>
         <div className='flex flex-wrap items-baseline gap-x-3 gap-y-1'>
-          <h2 className='text-lg font-semibold'>{item.name}</h2>
+          <h2 className='text-lg font-semibold'>
+            <button type='button' onClick={onEdit} className='text-left hover:underline'>
+              {item.name}
+            </button>
+          </h2>
           {price ? <span className='text-[15px] text-muted-foreground'>{price}</span> : null}
           {item.quantity > 1 ? <span className='text-[15px] text-muted-foreground'>× {item.quantity}</span> : null}
+          <ItemBadges item={item} className='self-center' />
         </div>
         <ItemSpecList specs={item.specs ?? []} />
         {item.notes ? <p className='m-0 text-[15px] leading-relaxed text-foreground/80'>{item.notes}</p> : null}
@@ -148,14 +149,9 @@ function OwnerItemCard({ item, onEdit, onRemove }: OwnerItemCardProps) {
           ) : null}
         </div>
       </div>
-      <div className='flex shrink-0 gap-1'>
-        <Button variant='ghost' size='icon-lg' className='size-11' aria-label={`Edit ${item.name}`} onClick={onEdit}>
-          <Pencil className='size-5' />
-        </Button>
-        <Button variant='ghost' size='icon-lg' className='size-11' aria-label={`Remove ${item.name}`} onClick={onRemove}>
-          <Trash2 className='size-5' />
-        </Button>
-      </div>
+      <Button variant='ghost' size='icon-lg' className='size-11 shrink-0' aria-label={`Edit ${item.name}`} onClick={onEdit}>
+        <Pencil className='size-5' />
+      </Button>
     </li>
   );
 }
