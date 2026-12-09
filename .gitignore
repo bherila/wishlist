@@ -55,3 +55,6 @@ training_data/test-results
 /playwright-report
 /test-results
 /playwright-report
+
+# The code-mode sandbox bundle, built by `pnpm run build:sandbox`.
+/resources/sandbox/dist/

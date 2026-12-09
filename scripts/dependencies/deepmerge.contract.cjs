@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const { createRequire } = require('node:module');
-const { dirname, join } = require('node:path');
+const path = require('node:path');
 const { test } = require('node:test');
 
 // Resolve the copy Jest actually consumes, including pnpm's patch hash. A new
@@ -15,7 +15,7 @@ const payload = () => JSON.parse('{"__proto__":{"isAdmin":true}}');
 
 for (const [entry, merge] of [
     ['CommonJS', jestConfigRequire('deepmerge')],
-    ['UMD', require(join(dirname(mergePath), 'umd.js'))],
+    ['UMD', require(path.join(path.dirname(mergePath), 'umd.js'))],
 ]) {
     void test(`deepmerge ${entry} prevents returned-prototype poisoning for reported target shapes`, () => {
         const results = [

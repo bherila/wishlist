@@ -1,0 +1,10 @@
+{
+  // The execute_code sandbox runner runs under node, not in the browser.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": ["node"],
+    "declaration": false,
+    "declarationMap": false
+  },
+  "include": ["resources/sandbox", "vite.sandbox.config.ts"]
+}

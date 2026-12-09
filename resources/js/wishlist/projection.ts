@@ -75,7 +75,7 @@ export function applyClaim(
   const existing = item.claims.find((c) => c.mine);
   const claims = existing
     ? item.claims.map((c) => (c.mine ? { ...c, quantity: c.quantity + take } : c))
-    : [...item.claims, { user: { id: me.id, name: me.name }, quantity: take, created_at: now, mine: true }];
+    : [...item.claims, { user: { id: me.id, name: me.name }, quantity: take, created_at: now, mine: true, done: false }];
   return { ...item, claims, available: item.available - take, my_claim_quantity: item.my_claim_quantity + take };
 }
 
@@ -87,7 +87,14 @@ export function applyRelease(item: GuestItem): GuestItem {
     claims: item.claims.filter((c) => !c.mine),
     available: Math.min(item.quantity, item.available + item.my_claim_quantity),
     my_claim_quantity: 0,
+    my_claim_done: false,
   };
+}
+
+/** The optimistic result of marking the viewer's claim done, or not. */
+export function applyDone(item: GuestItem, done: boolean): GuestItem {
+  if (item.my_claim_quantity === 0) return item;
+  return { ...item, claims: item.claims.map((c) => (c.mine ? { ...c, done } : c)), my_claim_done: done };
 }
 
 /** Claimed units, for the quantity progress bar. */

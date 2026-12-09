@@ -30,6 +30,7 @@
         data-sign-out-url="{{ route('logout') }}"
         data-user-name="{{ auth()->user()?->name }}"
         data-apps="{{ json_encode($switcherApps ?? []) }}"
+        data-admin-settings-url="{{ $adminSettingsUrl ?? '' }}"
       ></div>
     </header>
 

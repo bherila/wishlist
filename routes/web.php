@@ -7,9 +7,13 @@ use App\Http\Controllers\MemberInvitationController;
 use App\Http\Controllers\NotificationPreferenceController;
 use App\Http\Controllers\PushSubscriptionController;
 use App\Http\Middleware\RequireConfiguredSignIn;
+use App\Models\User;
 use App\Support\E2eLogin;
+use App\Support\ProviderAdministration;
 use BWH\Auth\OAuth\Server\AgentOAuthServer;
+use Illuminate\Contracts\View\View;
 use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
 // Home page: the dashboard when signed in, the landing page otherwise.
@@ -50,6 +54,13 @@ Route::post('/logout', [OAuthLoginController::class, 'logout'])
 // group under the operation registry by swapping the registration, not the controllers.
 Route::middleware('auth')->group(function (): void {
     Route::view('/settings/notifications', 'settings.notifications')->name('settings.notifications');
+    // Provider administrators only; anyone else gets a 404, as for the admin API.
+    Route::get('/admin/settings', static function (Request $request): View {
+        $user = $request->user();
+        abort_unless($user instanceof User && app(ProviderAdministration::class)->allows($user), 404);
+
+        return view('admin.settings');
+    })->name('admin.settings');
     Route::post('/push/subscriptions', [PushSubscriptionController::class, 'store'])
         ->middleware('throttle:push-subscriptions')
         ->name('push.subscriptions.create');

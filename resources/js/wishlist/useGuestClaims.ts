@@ -2,12 +2,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type { GuestItem, Person, Ulid } from '@/api/types';
 
-import { applyClaim, applyRelease } from './projection';
+import { applyClaim, applyDone, applyRelease } from './projection';
 import { errorText } from './Sheet';
 
 export interface ClaimApi {
   claim: (item: Ulid, quantity?: number) => Promise<GuestItem>;
   release: (item: Ulid) => Promise<GuestItem>;
+  setClaimDone: (item: Ulid, done: boolean) => Promise<GuestItem>;
 }
 
 export interface ClaimToast {
@@ -92,6 +93,11 @@ export function useGuestClaims(initial: GuestItem[], me: Pick<Person, 'id' | 'na
     [client, run],
   );
 
+  const setDone = useCallback(
+    async (id: Ulid, done: boolean) => run(id, (i) => applyDone(i, done), () => client.setClaimDone(id, done)),
+    [client, run],
+  );
+
   const undo = useCallback(async () => {
     if (!toast) return false;
     const { itemId } = toast;
@@ -101,5 +107,5 @@ export function useGuestClaims(initial: GuestItem[], me: Pick<Person, 'id' | 'na
 
   const dismiss = useCallback(() => setToast(null), []);
 
-  return { items, toast, error, busy, claim, release, undo, dismiss, clearError: () => setError(null) };
+  return { items, toast, error, busy, claim, release, setDone, replace, setError, undo, dismiss, clearError: () => setError(null) };
 }
