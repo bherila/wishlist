@@ -97,6 +97,60 @@ final class ItemActionsTest extends DomainTestCase
         }
     }
 
+    public function test_an_owner_sets_replaces_and_clears_other_options(): void
+    {
+        Event::fake([ItemAdded::class]);
+
+        $created = app(CreateItem::class)->handle($this->owner, $this->list, [
+            'name' => 'Ski boot dryer',
+            'url' => 'https://www.amazon.com/dp/B00SNOWPEA',
+            'options' => [
+                ['name' => ' DryGuy Force Dry ', 'url' => ' https://www.scheels.com/p/force-dry ', 'price_estimate_cents' => 4999],
+                ['name' => 'Dryguy 4-port', 'url' => '', 'notes' => ' used, good condition '],
+            ],
+        ]);
+        $this->assertSame([
+            ['name' => 'DryGuy Force Dry', 'url' => 'https://www.scheels.com/p/force-dry', 'price_estimate_cents' => 4999, 'notes' => null],
+            ['name' => 'Dryguy 4-port', 'url' => null, 'price_estimate_cents' => null, 'notes' => 'used, good condition'],
+        ], $created['options']);
+
+        $item = Item::query()->findOrFail((string) $created['id']);
+        $updated = app(UpdateItem::class)->handle($this->owner, $item, ['options' => [['name' => 'DryGuy Travel Dry DX', 'url' => null, 'price_estimate_cents' => null, 'notes' => null]]]);
+        $this->assertSame([['name' => 'DryGuy Travel Dry DX', 'url' => null, 'price_estimate_cents' => null, 'notes' => null]], $updated['options']);
+        $this->assertSame(['options'], ListEvent::query()->where('item_id', $item->id)->latest('id')->firstOrFail()->data['fields'] ?? null);
+
+        $cleared = app(UpdateItem::class)->handle($this->owner, $item->refresh(), ['options' => null]);
+        $this->assertSame([], $cleared['options']);
+        $this->assertNull($item->refresh()->options);
+
+        $plain = app(CreateItem::class)->handle($this->owner, $this->list, ['name' => 'Mugs']);
+        $this->assertSame([], $plain['options']);
+    }
+
+    public function test_other_options_are_validated(): void
+    {
+        $option = fn (array $extra = []): array => ['name' => 'DryGuy Force Dry'] + $extra;
+        foreach ([
+            'not a list' => ['name' => 'DryGuy'],
+            'too many' => array_map(fn (int $i): array => $option(), range(1, 11)),
+            'blank name' => [['name' => '   ']],
+            'no name' => [['url' => 'https://example.com']],
+            'long name' => [['name' => str_repeat('n', 201)]],
+            'unsafe link' => [$option(['url' => 'javascript:alert(1)'])],
+            'negative price' => [$option(['price_estimate_cents' => -1])],
+            'long notes' => [$option(['notes' => str_repeat('n', 301)])],
+            'extra key' => [$option(['shop' => 'Scheels'])],
+            'not an object' => ['DryGuy Force Dry'],
+        ] as $case => $options) {
+            try {
+                app(CreateItem::class)->handle($this->owner, $this->list, ['name' => 'x', 'options' => $options]);
+                $this->fail('Accepted '.$case);
+            } catch (ValidationException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+    }
+
     public function test_priority_and_substitutes_default_change_and_are_validated(): void
     {
         Event::fake([ItemAdded::class]);

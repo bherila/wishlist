@@ -8,6 +8,7 @@ import { cn } from '@/lib/utils';
 
 import { parsePriceToCents } from './format';
 import { PRIORITY_LABELS, SUBSTITUTES_LABELS } from './ItemBadges';
+import { type OptionRow, OptionsEditor, optionsFromRows, toOptionRows } from './ItemOptions';
 import { type SpecRow, SpecsEditor, specsFromRows, toSpecRows } from './ItemSpecs';
 import { errorText, Field, fieldClass, SheetDialog, textareaClass } from './Sheet';
 
@@ -29,6 +30,7 @@ export function ItemEditorDialog({ open, onOpenChange, listTitle, item, onSave, 
   const [price, setPrice] = useState('');
   const [notes, setNotes] = useState('');
   const [specRows, setSpecRows] = useState<SpecRow[]>([]);
+  const [optionRows, setOptionRows] = useState<OptionRow[]>([]);
   const [priority, setPriority] = useState<ItemPriority>('normal');
   const [substitutes, setSubstitutes] = useState<ItemSubstitutes | null>(null);
   const [quantity, setQuantity] = useState('1');
@@ -43,6 +45,7 @@ export function ItemEditorDialog({ open, onOpenChange, listTitle, item, onSave, 
     setPrice(item?.price_estimate_cents != null ? String(item.price_estimate_cents / 100) : '');
     setNotes(item?.notes ?? '');
     setSpecRows(toSpecRows(item?.specs));
+    setOptionRows(toOptionRows(item?.options));
     setPriority(item?.priority ?? 'normal');
     setSubstitutes(item?.substitutes ?? null);
     setQuantity(String(item?.quantity ?? 1));
@@ -60,6 +63,8 @@ export function ItemEditorDialog({ open, onOpenChange, listTitle, item, onSave, 
     if (url.trim() !== '' && !/^https?:\/\//i.test(url.trim())) return setError('Links start with https://');
     const specs = specsFromRows(specRows);
     if (typeof specs === 'string') return setError(specs);
+    const options = optionsFromRows(optionRows);
+    if (typeof options === 'string') return setError(options);
     setSaving(true);
     try {
       await onSave({
@@ -68,6 +73,7 @@ export function ItemEditorDialog({ open, onOpenChange, listTitle, item, onSave, 
         price_estimate_cents: cents,
         notes: notes.trim() || null,
         specs,
+        options,
         priority,
         substitutes,
         quantity: qty,
@@ -127,9 +133,11 @@ export function ItemEditorDialog({ open, onOpenChange, listTitle, item, onSave, 
           </Field>
         </div>
 
+        <OptionsEditor rows={optionRows} onChange={setOptionRows} />
+
         <SpecsEditor rows={specRows} onChange={setSpecRows} suggestions={detailSuggestions ?? []} allFlexible={substitutes === 'similar_ok'} />
 
-        <Field id='ie-notes' label='Anything else they should know?' optional hint='For example where you saw it, or "any of these is fine".'>
+        <Field id='ie-notes' label='Anything else they should know?' optional hint='For example where you saw it, or what it is for.'>
           <textarea id='ie-notes' className={textareaClass} rows={3} maxLength={5000} value={notes} onChange={(e) => setNotes(e.target.value)} />
         </Field>
         {error ? (

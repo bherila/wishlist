@@ -313,6 +313,37 @@ final class AgentApiTest extends TestCase
             ->assertUnprocessable();
     }
 
+    #[Test]
+    public function an_item_carries_its_other_options_through_rest_to_guests(): void
+    {
+        $f = CensusFixture::seed();
+        Passport::actingAs($f->owner, ['lists:read', 'lists:write']);
+
+        $created = $this->withToken('test-token')->postJson('/api/v1/lists/'.$f->list->id.'/items', [
+            'name' => 'Ski boot dryer that blows warm air',
+            'url' => 'https://www.amazon.com/dp/B00SNOWPEA',
+            'options' => [
+                ['name' => 'DryGuy Force Dry', 'url' => 'https://www.scheels.com/p/force-dry', 'price_estimate_cents' => 4999],
+                ['name' => 'Dryguy 4-port', 'url' => 'https://www.ebay.com/itm/1', 'price_estimate_cents' => 3999, 'notes' => 'Used'],
+            ],
+        ])->assertCreated()
+            ->assertJsonPath('data.options.0', ['name' => 'DryGuy Force Dry', 'url' => 'https://www.scheels.com/p/force-dry', 'price_estimate_cents' => 4999, 'notes' => null])
+            ->assertJsonPath('data.options.1.notes', 'Used');
+        $id = (string) $created->json('data.id');
+
+        Passport::actingAs($f->guest, ['lists:read']);
+        /** @var list<array{id: string, options: list<array{name: string}>}> $items */
+        $items = $this->withToken('test-token')->getJson('/api/v1/lists/'.$f->list->id)->assertOk()->json('data.items');
+        $seen = array_values(array_filter($items, fn (array $item): bool => $item['id'] === $id))[0];
+        $this->assertSame(['DryGuy Force Dry', 'Dryguy 4-port'], array_column($seen['options'], 'name'));
+
+        Passport::actingAs($f->owner, ['lists:read', 'lists:write']);
+        $this->withToken('test-token')->putJson('/api/v1/items/'.$id, ['options' => []])
+            ->assertOk()->assertJsonPath('data.options', []);
+        $this->withToken('test-token')->putJson('/api/v1/items/'.$id, ['options' => [['url' => 'https://www.ebay.com/itm/1']]])
+            ->assertUnprocessable();
+    }
+
     /** Operations a guest is refused: they are the owners'. */
     private const array GUEST_REFUSED = [
         'lists.update', 'lists.archive', 'items.create', 'items.update', 'items.delete', 'items.reorder',

@@ -84,7 +84,7 @@ final class ThreadMessages
         );
     }
 
-    /** e.g. "Size: M · Colour: navy · about $45". */
+    /** e.g. "Size: M · Colour: navy · about $45 · 2 other options". */
     private static function itemDetail(Item $item): ?string
     {
         $parts = array_map(
@@ -92,6 +92,8 @@ final class ThreadMessages
             ItemRules::present($item->specs),
         );
         $parts[] = self::priceLabel($item);
+        $options = count($item->options ?? []);
+        $parts[] = $options === 0 ? null : ($options === 1 ? '1 other option' : $options.' other options');
         $detail = implode(' · ', array_filter($parts, fn (?string $part): bool => $part !== null));
 
         return $detail === '' ? null : $detail;

@@ -83,7 +83,17 @@ final class DuplicateCheck
      */
     public static function fingerprint(Item $item): string
     {
-        return hash('sha256', json_encode([$item->name, $item->notes, $item->url], JSON_THROW_ON_ERROR));
+        return hash('sha256', json_encode(self::description($item), JSON_THROW_ON_ERROR));
+    }
+
+    /**
+     * The item fields the question carries (DuplicateCheckPrompt).
+     *
+     * @return list<mixed>
+     */
+    private static function description(Item $item): array
+    {
+        return [$item->name, $item->notes, $item->url, $item->options];
     }
 
     /**
@@ -185,7 +195,7 @@ final class DuplicateCheck
         if (! $mailbox->enabled) {
             return;
         }
-        $fingerprint = hash('sha256', json_encode([$item->name, $item->notes, $item->url, $gifts->pluck('id')->all()], JSON_THROW_ON_ERROR));
+        $fingerprint = hash('sha256', json_encode([...self::description($item), $gifts->pluck('id')->all()], JSON_THROW_ON_ERROR));
 
         DuplicateCheckPrompt::request($this->mailboxes->forMailbox($mailbox), $item, $gifts)->enqueue(new EnqueueOptions(
             queue: self::QUEUE,

@@ -15,6 +15,12 @@ export function toOwnerItem(item: OwnerItem): OwnerItem {
     currency: item.currency,
     notes: item.notes,
     specs: (item.specs ?? []).map((spec) => ({ name: spec.name, value: spec.value, flexible: spec.flexible === true })),
+    options: (item.options ?? []).map((option) => ({
+      name: option.name,
+      url: option.url ?? null,
+      price_estimate_cents: option.price_estimate_cents ?? null,
+      notes: option.notes ?? null,
+    })),
     priority: item.priority ?? 'normal',
     substitutes: item.substitutes ?? null,
     quantity: item.quantity,

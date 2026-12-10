@@ -12,7 +12,7 @@ their results; they hold no business rules of their own.
 |---|---|
 | `wish_lists` | ulid `id`, `title` (≤120), `occasion` (`birthday, christmas, wedding, baby_shower, mothers_day, fathers_day, anniversary, other`), `event_date`, `description` (≤2000), `linked_url` (https, ≤2048), `archived_at`. No owner column: ownership lives in members. |
 | `list_members` | `list_id`, `user_id` (null until a pending invite is applied), `email` (trimmed, lower-cased), `role` `owner\|guest`, `invited_by_id`, `invited_at`, `joined_at`, `removed_at`. Unique (`list_id`, `email`). A list can have several owners; every owner is owner-side and blind. |
-| `items` | ulid `id`, `list_id`, `name` (≤200), `url` (http/https), `price_estimate_cents`, `currency` (`USD`), `notes` (≤5000), `specs` (JSON list of ≤12 `{name ≤40, value ≤200, flexible}` details such as Size or Colour, names unique ignoring case, `flexible` meaning "or similar"; null when none), `priority` (`high\|normal\|low`, default `normal`), `substitutes` (`exact_only\|similar_ok`, null when not said), `quantity` (≥1), `position`, soft deletes. |
+| `items` | ulid `id`, `list_id`, `name` (≤200), `url` (http/https), `price_estimate_cents`, `currency` (`USD`), `notes` (≤5000), `specs` (JSON list of ≤12 `{name ≤40, value ≤200, flexible}` details such as Size or Colour, names unique ignoring case, `flexible` meaning "or similar"; null when none), `options` (JSON list of ≤10 other ways to get it, `{name ≤200, url (http/https), price_estimate_cents, notes ≤300}`, any one of which fulfils the item, so claims stay on the item; part of what the duplicate check asks about; null when none), `priority` (`high\|normal\|low`, default `normal`), `substitutes` (`exact_only\|similar_ok`, null when not said), `quantity` (≥1), `position`, soft deletes. |
 | `claims` | `item_id`, `user_id`, `quantity`, `done_at` (the claimer marked it bought), `created_at`. Unique (`item_id`, `user_id`). No claim raises the sum per item past `items.quantity`, but an owner can lower the quantity below it (see Claiming). Releasing deletes the row. |
 | `item_messages` | ulid `id`, `item_id`, `author_id` (null for system notices), `audience` `guests\|everyone`, `body` (≤5000, plain text), `source` `web\|email\|api\|system`, `email_message_id` (unique), `created_at`. Immutable. |
 | `item_followers` | (`item_id`, `user_id`), `muted_at`. Claiming or posting follows an item; muting stops its email and push. |
@@ -60,6 +60,7 @@ Owner shape (`OwnerItem`):
   "id": "01J…", "list_id": "01J…", "name": "Kettle", "url": "https://shop.example.test/kettle",
   "price_estimate_cents": 4500, "currency": "USD", "notes": null,
   "specs": [{ "name": "Colour", "value": "Sage", "flexible": true }],
+  "options": [{ "name": "Fellow Stagg kettle", "url": "https://shop.example.test/stagg", "price_estimate_cents": 16500, "notes": null }],
   "priority": "high", "substitutes": null, "quantity": 2, "position": 1,
   "created_at": "…", "updated_at": "…",
   "question_count": 1

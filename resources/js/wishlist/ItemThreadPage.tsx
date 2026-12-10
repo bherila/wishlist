@@ -10,6 +10,7 @@ import { Avatar } from './Avatar';
 import { Composer } from './Composer';
 import { formatPrice, formatTimestamp, linkDomain, ownerNames, safeHref } from './format';
 import { ItemBadges } from './ItemBadges';
+import { ItemOptionList } from './ItemOptions';
 import { ItemSpecList } from './ItemSpecs';
 import { PageError, PageLoading } from './PageState';
 import { ownerVisibleMessages, toOwnerItem } from './projection';
@@ -87,6 +88,7 @@ export function ItemThreadView({ listId, thread, onSend, onFollowChange }: ItemT
           {price ? <p className='m-0 text-[15px]'>{price}</p> : null}
           <ItemBadges item={item} className='self-start' />
           <ItemSpecList specs={item.specs ?? []} />
+          <ItemOptionList options={item.options ?? []} currency={item.currency} />
           {item.notes ? <p className='m-0 text-[15px] leading-relaxed text-foreground/80'>{item.notes}</p> : null}
           {href ? (
             <a href={href} target='_blank' rel='noopener noreferrer nofollow' className='inline-flex min-h-11 items-center gap-1.5 self-start text-sm font-medium'>

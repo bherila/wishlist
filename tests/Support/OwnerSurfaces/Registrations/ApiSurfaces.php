@@ -33,7 +33,7 @@ final class ApiSurfaces implements SurfaceRegistrations
             'lists.create' => ['POST', fn (F $f) => '/lists', fn (F $f) => ['title' => 'Another', 'occasion' => 'birthday']],
             'lists.update' => ['PUT', fn (F $f) => '/lists/'.$f->list->id, fn (F $f) => ['title' => 'Renamed']],
             'lists.archive' => ['POST', fn (F $f) => '/lists/'.$f->list->id.'/archive'],
-            'items.create' => ['POST', fn (F $f) => '/lists/'.$f->list->id.'/items', fn (F $f) => ['name' => 'New thing', 'specs' => [['name' => 'Size', 'value' => 'M', 'flexible' => true]], 'priority' => 'high', 'substitutes' => 'similar_ok']],
+            'items.create' => ['POST', fn (F $f) => '/lists/'.$f->list->id.'/items', fn (F $f) => ['name' => 'New thing', 'specs' => [['name' => 'Size', 'value' => 'M', 'flexible' => true]], 'options' => [['name' => 'Other thing', 'url' => 'https://example.com/other', 'price_estimate_cents' => 1999]], 'priority' => 'high', 'substitutes' => 'similar_ok']],
             'items.update' => ['PUT', fn (F $f) => '/items/'.$f->claimedItem->id, fn (F $f) => ['name' => 'Renamed teapot', 'quantity' => 2]],
             'items.delete' => ['DELETE', fn (F $f) => '/items/'.$f->claimedItem->id],
             'items.reorder' => ['POST', fn (F $f) => '/lists/'.$f->list->id.'/items/reorder', fn (F $f) => ['item_ids' => array_reverse($f->list->items()->orderBy('position')->pluck('id')->all())]],

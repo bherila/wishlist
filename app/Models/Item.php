@@ -23,6 +23,7 @@ use Illuminate\Support\Carbon;
  * @property string $currency
  * @property string|null $notes
  * @property list<array{name: string, value: string, flexible?: bool}>|null $specs
+ * @property list<array{name: string, url?: string|null, price_estimate_cents?: int|null, notes?: string|null}>|null $options other ways to get it; any one will do
  * @property string $priority high, normal or low
  * @property string|null $substitutes exact_only, similar_ok, or null when not said
  * @property int $quantity
@@ -40,7 +41,7 @@ class Item extends Model
     use HasUlids;
     use SoftDeletes;
 
-    protected $fillable = ['name', 'url', 'price_estimate_cents', 'currency', 'notes', 'specs', 'priority', 'substitutes', 'quantity', 'position'];
+    protected $fillable = ['name', 'url', 'price_estimate_cents', 'currency', 'notes', 'specs', 'options', 'priority', 'substitutes', 'quantity', 'position'];
 
     protected $attributes = [
         'currency' => 'USD',
@@ -54,6 +55,7 @@ class Item extends Model
         return [
             'price_estimate_cents' => 'integer',
             'specs' => 'array',
+            'options' => 'array',
             'quantity' => 'integer',
             'position' => 'integer',
         ];
