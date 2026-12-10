@@ -2,6 +2,7 @@
 
 namespace Tests\Support\OwnerSurfaces;
 
+use App\Domain\Lists\Actions\AddAlreadyHave;
 use App\Domain\Lists\Actions\ClaimItem;
 use App\Domain\Lists\Actions\PostMessage;
 use App\Domain\Lists\Actions\UpdateItem;
@@ -10,6 +11,7 @@ use App\Domain\Lists\ListViewer;
 use App\Domain\Lists\MatchSource;
 use App\Domain\Lists\MemberRole;
 use App\Domain\Lists\MessageAudience;
+use App\Models\AlreadyHave;
 use App\Models\Gift;
 use App\Models\GiftMatch;
 use App\Models\Item;
@@ -88,6 +90,9 @@ final class CensusFixture
     /** A pending match: the plain vase may be Gwen's other gift. */
     public GiftMatch $match;
 
+    /** Something the owners already have. */
+    public AlreadyHave $alreadyHave;
+
     public static function seed(): self
     {
         $f = new self;
@@ -126,6 +131,8 @@ final class CensusFixture
         $f->gift = Gift::query()->create(['list_id' => $f->list->id, 'user_id' => $f->guest->id, 'name' => self::GIFT_SENTINEL.' scarf', 'notes' => 'Blue']);
         $f->match = GiftMatches::propose($f->gift, $f->plainItem, MatchSource::Check, self::GIFT_SENTINEL.' looks like the vase', null);
 
+        $f->alreadyHave = AlreadyHave::query()->findOrFail((string) app(AddAlreadyHave::class)->handle($f->owner, $f->list, ['name' => 'Census stand mixer'])['id']);
+
         $f->guestsMessage = ItemMessage::query()->where('audience', MessageAudience::Guests->value)->whereNotNull('author_id')->sole();
 
         return $f->fresh();
@@ -149,6 +156,7 @@ final class CensusFixture
         $this->guestsMessage = ItemMessage::query()->findOrFail($this->guestsMessage->id);
         $this->gift = Gift::query()->findOrFail($this->gift->id);
         $this->match = GiftMatch::query()->findOrFail($this->match->id);
+        $this->alreadyHave = AlreadyHave::query()->findOrFail($this->alreadyHave->id);
 
         return $this;
     }

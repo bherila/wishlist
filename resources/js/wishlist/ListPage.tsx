@@ -44,6 +44,7 @@ export function ListPage({ listId, me }: ListPageProps) {
     () => ({ claim: api.claim, release: api.release, setClaimDone: api.setClaimDone, addGift: api.addGift, removeGift: api.removeGift, linkGift: api.linkGift, dismissMatch: api.dismissMatch }),
     [],
   );
+  const alreadyHaveClient = useMemo(() => ({ addAlreadyHave: api.addAlreadyHave, removeAlreadyHave: api.removeAlreadyHave }), []);
   const inviteClient = useMemo<InviteClient>(
     () => ({
       suggest: (q) => api.suggestInvites(listId, q),
@@ -77,6 +78,8 @@ export function ListPage({ listId, me }: ListPageProps) {
           setEditorOpen(true);
         }}
         onInvite={() => setInviteOpen(true)}
+        alreadyHaveClient={alreadyHaveClient}
+        onAlreadyHaveChange={(entries) => setList((current) => (current?.role === 'owner' ? { ...current, already_have: entries } : current))}
       />
       <ItemEditorDialog
         open={editorOpen}

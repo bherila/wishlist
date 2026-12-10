@@ -2,6 +2,7 @@
 
 namespace Tests\Support\OwnerSurfaces\Registrations;
 
+use App\Domain\Lists\Actions\AddAlreadyHave;
 use App\Domain\Lists\Actions\AddGift;
 use App\Domain\Lists\Actions\ApplyPendingInvitations;
 use App\Domain\Lists\Actions\ArchiveList;
@@ -21,6 +22,7 @@ use App\Domain\Lists\Actions\MarkClaimDone;
 use App\Domain\Lists\Actions\PostMessage;
 use App\Domain\Lists\Actions\ProposeGiftMatch;
 use App\Domain\Lists\Actions\ReleaseClaim;
+use App\Domain\Lists\Actions\RemoveAlreadyHave;
 use App\Domain\Lists\Actions\RemoveGift;
 use App\Domain\Lists\Actions\RemoveMember;
 use App\Domain\Lists\Actions\ReorderItems;
@@ -29,6 +31,7 @@ use App\Domain\Lists\Actions\SetItemMuted;
 use App\Domain\Lists\Actions\ShowList;
 use App\Domain\Lists\Actions\SuggestInvitees;
 use App\Domain\Lists\Actions\SuggestItemDetails;
+use App\Domain\Lists\Actions\UpdateAlreadyHave;
 use App\Domain\Lists\Actions\UpdateGift;
 use App\Domain\Lists\Actions\UpdateItem;
 use App\Domain\Lists\Actions\UpdateList;
@@ -52,6 +55,9 @@ final class DomainSurfaces implements SurfaceRegistrations
             'action:UpdateItem' => OwnerSurface::probe(fn (F $f) => app(UpdateItem::class)->handle($f->owner, $f->claimedItem, ['name' => 'Renamed teapot', 'quantity' => 2]), ['Renamed teapot']),
             'action:SuggestItemDetails' => OwnerSurface::probe(fn (F $f) => app(SuggestItemDetails::class)->handle($f->owner)),
             'action:DeleteItem' => OwnerSurface::probe(fn (F $f) => app(DeleteItem::class)->handle($f->owner, $f->claimedItem)),
+            'action:AddAlreadyHave' => OwnerSurface::probe(fn (F $f) => app(AddAlreadyHave::class)->handle($f->owner, $f->list, ['name' => 'Waffle iron']), ['Waffle iron']),
+            'action:UpdateAlreadyHave' => OwnerSurface::probe(fn (F $f) => app(UpdateAlreadyHave::class)->handle($f->owner, $f->alreadyHave, ['notes' => 'Red one']), ['Census stand mixer']),
+            'action:RemoveAlreadyHave' => OwnerSurface::probe(fn (F $f) => app(RemoveAlreadyHave::class)->handle($f->owner, $f->alreadyHave)),
             'action:ReorderItems' => OwnerSurface::probe(fn (F $f) => app(ReorderItems::class)->handle($f->owner, $f->list, ['item_ids' => [$f->overClaimedItem->id, $f->plainItem->id, $f->partialItem->id, $f->claimedItem->id]]), [F::CANARY_ITEM]),
             'action:ClaimItem' => OwnerSurface::refused(fn (F $f) => app(ClaimItem::class)->handle($f->owner, $f->plainItem), 'Claims are for guests; an owner gets a 403.'),
             'action:MarkClaimDone' => OwnerSurface::refused(fn (F $f) => app(MarkClaimDone::class)->handle($f->owner, $f->claimedItem, true), 'Claims are for guests; an owner gets a 403.'),

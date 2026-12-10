@@ -38,6 +38,7 @@ export function toOwnerList(list: OwnerList): OwnerList {
     member_count: list.member_count,
     pending_member_count: list.pending_member_count ?? 0,
     items: (list.items ?? []).map(toOwnerItem),
+    already_have: list.already_have ?? [],
   };
 }
 

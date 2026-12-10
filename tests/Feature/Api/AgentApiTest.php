@@ -56,7 +56,8 @@ final class AgentApiTest extends TestCase
             'admin.users.search', 'admin.lists.list', 'admin.lists.get', 'admin.lists.create', 'admin.lists.update',
             'admin.items.create', 'admin.items.update', 'admin.items.delete', 'admin.items.reorder', 'admin.members.list', 'admin.members.invite', 'admin.members.update', 'admin.settings.get',
             'lists.list', 'lists.get', 'lists.create', 'lists.update', 'lists.archive',
-            'items.create', 'items.update', 'items.delete', 'items.reorder', 'items.suggest_details', 'items.follow', 'items.unfollow',
+            'items.create', 'items.update', 'items.delete', 'items.reorder', 'items.suggest_details',
+            'already_have.create', 'already_have.update', 'already_have.delete', 'items.follow', 'items.unfollow',
             'claims.claim', 'claims.update', 'claims.release', 'gifts.create', 'gifts.update', 'gifts.delete', 'gifts.matches.create', 'gifts.matches.dismiss', 'gifts.link', 'messages.list', 'messages.post', 'members.list', 'members.invite', 'members.resend', 'members.update', 'members.remove',
             'invites.suggest', 'ai_key.get', 'ai_key.update', 'ai_key.delete', 'notifications.preferences.get', 'notifications.preferences.update',
             'push.subscriptions.create', 'push.subscriptions.delete',
@@ -385,7 +386,7 @@ final class AgentApiTest extends TestCase
     {
         Passport::actingAs(User::factory()->create(), [Scopes::MCP_USE, 'lists:read', 'lists:write']);
 
-        $response = $this->tool(CodeMode::SEARCH, ['query' => 'list']);
+        $response = $this->tool(CodeMode::SEARCH, ['query' => 'list', 'limit' => CodeMode::MAX_LIMIT]);
         $response->assertJsonPath('result.isError', false)->assertJsonPath('result.structuredContent.listing', 'core');
         $found = array_column((array) $response->json('result.structuredContent.operations'), null, 'name');
 

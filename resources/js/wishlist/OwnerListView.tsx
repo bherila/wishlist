@@ -1,8 +1,9 @@
 import { ChevronLeft, EyeOff, Link as LinkIcon, MessageCircleQuestion, Pencil, Plus, UserPlus } from 'lucide-react';
 
-import type { OwnerItem, OwnerList } from '@/api/types';
+import type { AlreadyHave, OwnerItem, OwnerList } from '@/api/types';
 import { Button } from '@/components/ui/button';
 
+import { type AlreadyHaveApi, OwnerAlreadyHave } from './AlreadyHave';
 import { Avatar } from './Avatar';
 import { formatEventDate, formatPrice, linkDomain, plural, safeHref } from './format';
 import { ItemBadges } from './ItemBadges';
@@ -19,13 +20,24 @@ interface OwnerListViewProps {
   /** Opens the editor, which is also where an item is removed. */
   onEditItem: (item: OwnerItem) => void;
   onInvite: () => void;
+  /** Adds and removes "Already have" entries; without it the section is read-only. */
+  alreadyHaveClient?: AlreadyHaveApi;
+  onAlreadyHaveChange?: (entries: AlreadyHave[]) => void;
 }
 
 /**
  * The owner's view of their own list. It never renders claim UI: the list is re-projected
  * through `toOwnerList`, which drops any claim fields a payload might carry.
  */
-export function OwnerListView({ list: payload, memberNames = [], onAddItem, onEditItem, onInvite }: OwnerListViewProps) {
+export function OwnerListView({
+  list: payload,
+  memberNames = [],
+  onAddItem,
+  onEditItem,
+  onInvite,
+  alreadyHaveClient,
+  onAlreadyHaveChange,
+}: OwnerListViewProps) {
   const list = toOwnerList(payload);
   const date = formatEventDate(list.event_date);
   const others = Math.max(0, list.member_count - list.owners.length);
@@ -104,6 +116,16 @@ export function OwnerListView({ list: payload, memberNames = [], onAddItem, onEd
           </li>
         ) : null}
       </ul>
+
+      {alreadyHaveClient && onAlreadyHaveChange ? (
+        <OwnerAlreadyHave
+          listId={list.id}
+          entries={list.already_have}
+          client={alreadyHaveClient}
+          onChange={onAlreadyHaveChange}
+          readOnly={list.archived_at !== null}
+        />
+      ) : null}
     </div>
   );
 }

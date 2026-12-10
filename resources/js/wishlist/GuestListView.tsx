@@ -5,6 +5,7 @@ import type { Gift as OtherGift, GiftMatch, GuestItem, GuestList, Person } from 
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
+import { GuestAlreadyHave } from './AlreadyHave';
 import { Avatar } from './Avatar';
 import {
   availabilityLabel,
@@ -195,6 +196,7 @@ export function GuestListView({ list, me, client }: GuestListViewProps) {
               <p className='m-0 text-[15px]'>Nothing yet. Pick something on the list and it shows up here.</p>
             )}
           </section>
+          <GuestAlreadyHave owner={owner} entries={list.already_have ?? []} />
           <OtherGifts listId={list.id} owner={owner} gifts={gifts} client={client} onChange={setGifts} />
           <section className='flex items-start gap-3 rounded-2xl bg-info px-5 py-4 text-info-foreground'>
             <ShieldCheck className='mt-0.5 size-5 shrink-0' aria-hidden='true' />

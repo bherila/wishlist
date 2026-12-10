@@ -70,6 +70,12 @@ class WishList extends Model
         return $this->hasMany(Item::class, 'list_id');
     }
 
+    /** @return HasMany<AlreadyHave, $this> */
+    public function alreadyHave(): HasMany
+    {
+        return $this->hasMany(AlreadyHave::class, 'list_id');
+    }
+
     /** @return HasMany<ListEvent, $this> */
     public function events(): HasMany
     {
