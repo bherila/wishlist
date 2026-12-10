@@ -9,6 +9,7 @@ use App\Models\Gift;
 use App\Models\Item;
 use App\Models\ListEvent;
 use App\Models\User;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 
@@ -34,10 +35,16 @@ final class LinkGift
         $item = Item::query()->where('list_id', $gift->list_id)->findOrFail((string) $data['item']);
 
         return DB::transaction(function () use ($actor, $gift, $item): array {
+            // Two links of one gift at once (two tabs, a double click) must not both become
+            // claims: hold the gift's row, and refuse when another link already took it.
+            $gift = Gift::query()->whereKey($gift->id)->lockForUpdate()->first()
+                ?? throw (new ModelNotFoundException)->setModel(Gift::class, [$gift->id]);
             $held = (int) Claim::query()->where('item_id', $item->id)->where('user_id', $actor->id)->value('quantity');
             $this->claim->handle($actor, $item, max(1, $held));
             $projection = $this->done->handle($actor, $item, true);
-            $gift->delete();
+            if (Gift::query()->whereKey($gift->id)->delete() !== 1) {
+                throw (new ModelNotFoundException)->setModel(Gift::class, [$gift->id]);
+            }
             ListEvent::record(ListEventType::GiftLinked, $item->list_id, $actor, $item->id, data: ['gift_id' => $gift->id, 'name' => $gift->name]);
 
             return $projection;

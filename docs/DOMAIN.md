@@ -210,8 +210,9 @@ retry after a failure reminds nobody twice, and a moved date gets its own remind
 (one per item, a minute out, so a burst of edits is checked once). `DuplicateCheck` asks, per
 guest with gifts on the list that were never paired with the item, whether the item is one of
 that guest's gifts. A question carries the item and that one guest's gifts, by id: no names of
-people, no claims, no other guest's gifts. A yes becomes a `check` gift match. Who answers, in
-order (`config/duplicate_check.php`):
+people, no claims, no other guest's gifts, and at most 50 of them (`DuplicateCheck::BATCH`); a
+guest with more gets several questions, up to their oldest 500 gifts. A yes becomes a `check` gift
+match. Who answers, in order (`config/duplicate_check.php`):
 
 1. The deployment's key (`DUPLICATE_CHECK_PROVIDER`, that provider's genai-laravel key and model),
    while this month's spend (`ai_spend`) is under `DUPLICATE_CHECK_MONTHLY_BUDGET_USD`.
@@ -220,9 +221,13 @@ order (`config/duplicate_check.php`):
    connected over MCP with `claims:write` drains it with `claim_genai_request` /
    `complete_genai_request`. `genai:mcp:deliver` (every minute) applies the answer through
    `DuplicateCheckDelivery`; `DuplicateCheckMailboxAccess` lets only the mailbox's owner, still a
-   guest of the item's list, touch a question. Needs `GENAI_MCP_ENABLED=true`.
+   guest of the item's list, touch a question. An answer is dropped if the item's name, notes or
+   link changed after the question was asked (the edit asked again). Needs
+   `GENAI_MCP_ENABLED=true`.
 
-A failing backend falls through to the next. The job never fails the owner's request. Agents can
+A failing backend, including a personal key that no longer decrypts, falls through to the next.
+The job never fails the owner's request. `LinkGift` locks the gift, so two links of one gift at
+once make one claim. Agents can
 also do the whole thing by hand: read `gifts` and `items` in `lists.get`, then
 `gifts.matches.create`.
 
