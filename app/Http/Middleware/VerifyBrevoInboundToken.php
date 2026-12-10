@@ -12,9 +12,12 @@ use Symfony\Component\HttpFoundation\Response;
  * `Authorization: Bearer <token>` (preferred: a header Brevo is configured to send stays
  * out of URLs and access logs) or as `?token=<token>`, compared in constant time.
  *
- * Runs before the body is read: 404 while no token is configured (the endpoint does not
- * exist), 401 for a missing or wrong token, 413 for a body over
+ * Runs before the body is validated or walked: 404 while no token is configured (the
+ * endpoint does not exist), 401 for a missing or wrong token, 413 for a body over
  * MAIL_INBOUND_BREVO_MAX_REQUEST_BYTES. Brevo discards a webhook on any of these.
+ * Laravel decodes a JSON body once when it captures the request, within the web server's
+ * and PHP's own size limits; the global string normalization that would walk it again
+ * is skipped for this path (bootstrap/app.php).
  */
 final class VerifyBrevoInboundToken
 {

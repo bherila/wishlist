@@ -19,7 +19,8 @@ namespace App\Support\InboundMail\Brevo;
  *    accepted, so a Bcc'd reply address still resolves;
  *  - `From`, `To`, `Cc`, `ReplyTo`, `Subject`, `SentAtDate`, `MessageId`, `InReplyTo`;
  *  - a multipart/alternative body of `RawTextBody` and `RawHtmlBody` (or
- *    `ExtractedMarkdownMessage` when neither is present), base64 so any text survives.
+ *    `ExtractedMarkdownMessage` when neither is present), base64 so any text survives;
+ *    multipart/report instead when the original was a delivery or disposition report.
  *
  * Every value is untrusted: header names must be RFC 5322 field names, and CR, LF and
  * NUL are removed from every value, so nothing in the payload can start a header or
@@ -187,8 +188,11 @@ final class BrevoInboundItem
             $parts[] = ['text/plain', ''];
         }
 
+        // A delivery or disposition report keeps its type, which is how AutoReplyDetector
+        // recognises one sent without Auto-Submitted (RFC 6522, RFC 8098 section 9).
+        $container = $this->isReport() ? 'multipart/report' : 'multipart/alternative';
         $boundary = '=_brevo_'.substr(hash('sha256', $text.'|'.$html), 0, 32);
-        $lines = ['MIME-Version: 1.0', 'Content-Type: multipart/alternative; boundary="'.$boundary.'"', ''];
+        $lines = ['MIME-Version: 1.0', 'Content-Type: '.$container.'; boundary="'.$boundary.'"', ''];
         foreach ($parts as [$type, $content]) {
             $lines[] = '--'.$boundary;
             $lines[] = 'Content-Type: '.$type.'; charset=UTF-8';
@@ -199,6 +203,27 @@ final class BrevoInboundItem
         $lines[] = '--'.$boundary.'--';
 
         return $lines;
+    }
+
+    /** Whether the original message's Content-Type, in `Headers`, was multipart/report. */
+    private function isReport(): bool
+    {
+        $headers = $this->item['Headers'] ?? null;
+        if (! is_array($headers)) {
+            return false;
+        }
+        foreach ($headers as $name => $values) {
+            if (! is_string($name) || strtolower($name) !== 'content-type') {
+                continue;
+            }
+            foreach (is_array($values) ? array_slice($values, 0, self::MAX_VALUES_PER_HEADER) : [$values] as $value) {
+                if (is_string($value) && str_starts_with(strtolower(ltrim($value)), 'multipart/report')) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -231,11 +256,16 @@ final class BrevoInboundItem
         return $found;
     }
 
+    /**
+     * A string field, or null when it is missing or blank. The request reaches here without
+     * Laravel's global trimming (bootstrap/app.php), so a blank `MessageId` must not become
+     * one digest shared by every message that has none, nor a blank body hide the fallback.
+     */
     private function string(string $field): ?string
     {
         $value = $this->item[$field] ?? null;
 
-        return is_string($value) ? $value : null;
+        return is_string($value) && trim($value) !== '' ? $value : null;
     }
 
     /** An address with nothing that could end it or the header early. */
