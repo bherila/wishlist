@@ -78,6 +78,7 @@ class OwnerProjection implements ListProjection
             'currency' => $item->currency,
             'notes' => $item->notes,
             'specs' => ItemRules::present($item->specs),
+            'options' => ItemRules::presentOptions($item->options),
             'priority' => $item->priority,
             'substitutes' => $item->substitutes,
             'quantity' => $item->quantity,

@@ -86,6 +86,17 @@ final class DuplicateCheckTest extends TestCase
         $this->assertCount(1, FakeModel::requests());
     }
 
+    public function test_other_options_are_part_of_the_question_and_a_change_to_them_asks_again(): void
+    {
+        FakeModel::answers([]);
+        app(UpdateItem::class)->handle($this->f->owner, $this->f->partialItem, ['options' => [['name' => 'DryGuy Force Dry', 'url' => 'https://www.scheels.com/p/force-dry']]]);
+
+        $requests = FakeModel::requests();
+        $this->assertCount(1, $requests);
+        $this->assertStringContainsString('DryGuy Force Dry', $requests[0]->body());
+        $this->assertStringContainsString('scheels.com', $requests[0]->body());
+    }
+
     public function test_over_budget_or_a_failing_deployment_key_falls_back_to_the_givers_own_key(): void
     {
         UserAiKey::query()->create(['user_id' => $this->f->guest->id, 'provider' => 'anthropic', 'api_key' => 'sk-gwens-own-key']);

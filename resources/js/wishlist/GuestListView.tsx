@@ -18,6 +18,7 @@ import {
   safeHref,
 } from './format';
 import { ItemBadges } from './ItemBadges';
+import { ItemOptionList } from './ItemOptions';
 import { ItemSpecList } from './ItemSpecs';
 import { LinkedAppCard } from './LinkedAppCard';
 import { OccasionBadge } from './occasions';
@@ -268,6 +269,7 @@ function GuestItemCard({ item, busy, onClaim, onRelease, onDone, matches, gifts,
           <ItemBadges item={item} className='self-center' />
         </div>
         <ItemSpecList specs={item.specs ?? []} />
+        <ItemOptionList options={item.options ?? []} currency={item.currency} />
         {item.notes ? <p className='m-0 text-[15px] leading-relaxed text-foreground/80'>{item.notes}</p> : null}
 
         {multi ? (

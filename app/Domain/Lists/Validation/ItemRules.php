@@ -15,6 +15,13 @@ final class ItemRules
 
     public const SPEC_VALUE_MAX = 200;
 
+    /** Most other options (shops, models, used listings) one item can carry. */
+    public const MAX_OPTIONS = 10;
+
+    public const OPTION_NAME_MAX = 200;
+
+    public const OPTION_NOTES_MAX = 300;
+
     /** How much the owner wants it; `normal` is the default and shows no badge. */
     public const PRIORITIES = ['high', 'normal', 'low'];
 
@@ -36,13 +43,32 @@ final class ItemRules
     }
 
     /**
+     * An item's other options as projected: every key present, never null.
+     *
+     * @param  list<array{name: string, url?: string|null, price_estimate_cents?: int|null, notes?: string|null}>|null  $options
+     * @return list<array{name: string, url: string|null, price_estimate_cents: int|null, notes: string|null}>
+     */
+    public static function presentOptions(?array $options): array
+    {
+        return array_map(
+            fn (array $option): array => [
+                'name' => $option['name'],
+                'url' => $option['url'] ?? null,
+                'price_estimate_cents' => $option['price_estimate_cents'] ?? null,
+                'notes' => $option['notes'] ?? null,
+            ],
+            $options ?? [],
+        );
+    }
+
+    /**
      * @param  array<string, mixed>  $input
      * @return array<string, mixed>
      */
     public static function validate(array $input, bool $partial): array
     {
         $required = $partial ? 'sometimes' : 'required';
-        $input = self::trimSpecs($input);
+        $input = self::trimOptions(self::trimSpecs($input));
 
         $data = Validator::make($input, [
             'name' => $required.'|string|max:200',
@@ -55,6 +81,12 @@ final class ItemRules
             'specs.*.name' => 'required|string|max:'.self::SPEC_NAME_MAX.'|distinct:ignore_case',
             'specs.*.value' => 'required|string|max:'.self::SPEC_VALUE_MAX,
             'specs.*.flexible' => 'sometimes|boolean',
+            'options' => 'sometimes|nullable|list|max:'.self::MAX_OPTIONS,
+            'options.*' => 'required|array:name,url,price_estimate_cents,notes',
+            'options.*.name' => 'required|string|max:'.self::OPTION_NAME_MAX,
+            'options.*.url' => 'sometimes|nullable|string|max:2048|url:http,https',
+            'options.*.price_estimate_cents' => 'sometimes|nullable|integer|min:0|max:100000000',
+            'options.*.notes' => 'sometimes|nullable|string|max:'.self::OPTION_NOTES_MAX,
             'priority' => ['sometimes', 'string', Rule::in(self::PRIORITIES)],
             'substitutes' => ['sometimes', 'nullable', 'string', Rule::in(self::SUBSTITUTES)],
             'quantity' => 'sometimes|integer|min:1|max:1000',
@@ -63,6 +95,9 @@ final class ItemRules
             'specs.*.name.required' => 'Give each detail a name, like Size.',
             'specs.*.name.distinct' => 'Each detail name can appear only once.',
             'specs.*.value.required' => 'Give each detail a value, like Medium.',
+            'options.max' => 'An item can have at most '.self::MAX_OPTIONS.' other options.',
+            'options.*.name.required' => 'Give each option a name, like the model or shop.',
+            'options.*.url.url' => 'Option links start with http:// or https://.',
         ])->validate();
 
         if (array_key_exists('specs', $data)) {
@@ -74,7 +109,53 @@ final class ItemRules
             $data['specs'] = $specs === [] ? null : $specs;
         }
 
+        if (array_key_exists('options', $data)) {
+            // Same shape for every option, in order; no options is stored as null.
+            $options = array_map(
+                fn (array $option): array => [
+                    'name' => (string) $option['name'],
+                    'url' => isset($option['url']) ? (string) $option['url'] : null,
+                    'price_estimate_cents' => isset($option['price_estimate_cents']) ? (int) $option['price_estimate_cents'] : null,
+                    'notes' => isset($option['notes']) ? (string) $option['notes'] : null,
+                ],
+                is_array($data['options']) ? array_values($data['options']) : [],
+            );
+            $data['options'] = $options === [] ? null : $options;
+        }
+
         return $data;
+    }
+
+    /**
+     * Trim each option's text before validation, so "  " fails `required` and a blank
+     * link or note is stored as null rather than as an empty string.
+     *
+     * @param  array<string, mixed>  $input
+     * @return array<string, mixed>
+     */
+    private static function trimOptions(array $input): array
+    {
+        if (! isset($input['options']) || ! is_array($input['options'])) {
+            return $input;
+        }
+
+        $input['options'] = array_map(function (mixed $option): mixed {
+            if (! is_array($option)) {
+                return $option;
+            }
+            foreach (['name', 'url', 'notes'] as $key) {
+                if (isset($option[$key]) && is_string($option[$key])) {
+                    $option[$key] = trim($option[$key]);
+                    if ($key !== 'name' && $option[$key] === '') {
+                        $option[$key] = null;
+                    }
+                }
+            }
+
+            return $option;
+        }, $input['options']);
+
+        return $input;
     }
 
     /**

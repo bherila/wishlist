@@ -49,13 +49,16 @@ final class MailAdaptersTest extends WiringTestCase
         $this->assertInstanceOf(ListFollowerDirectory::class, app(FollowerDirectory::class));
     }
 
-    public function test_the_thread_mail_detail_line_lists_the_items_details_then_its_price(): void
+    public function test_the_thread_mail_detail_line_lists_the_items_details_then_its_price_then_its_options(): void
     {
         $message = ItemMessage::query()->create(['item_id' => $this->item->id, 'author_id' => $this->guest->id, 'audience' => MessageAudience::Guests, 'body' => 'Which colour?', 'source' => MessageSource::Web]);
         $this->assertSame('about $45', app(ThreadMessages::class)->data($message)->itemDetail);
 
         $this->item->update(['specs' => [['name' => 'Size', 'value' => '5.5 qt'], ['name' => 'Colour', 'value' => 'Cerise', 'flexible' => true]]]);
         $this->assertSame('Size: 5.5 qt · Colour: Cerise (or similar) · about $45', app(ThreadMessages::class)->data($message->refresh())->itemDetail);
+
+        $this->item->update(['specs' => null, 'options' => [['name' => 'Staub 5.5 qt'], ['name' => 'Lodge 6 qt']]]);
+        $this->assertSame('about $45 · 2 other options', app(ThreadMessages::class)->data($message->refresh())->itemDetail);
     }
 
     public function test_a_guest_reply_posts_in_the_token_audience_through_post_message(): void

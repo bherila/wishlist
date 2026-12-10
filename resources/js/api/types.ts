@@ -107,6 +107,15 @@ export interface ItemSpec {
   flexible?: boolean;
 }
 
+/** Another way to get an item (another shop, model or a used listing); any one of them will do. */
+export interface ItemOption {
+  name: string;
+  url: string | null;
+  /** In the item's currency. */
+  price_estimate_cents: number | null;
+  notes: string | null;
+}
+
 /** How much the owner wants an item. `normal` shows no badge. */
 export type ItemPriority = 'high' | 'normal' | 'low';
 
@@ -129,6 +138,8 @@ export interface OwnerItem {
   notes: string | null;
   /** Structured details in display order; empty when there are none. */
   specs: ItemSpec[];
+  /** Other options, any of which will do; empty when there are none. */
+  options: ItemOption[];
   priority: ItemPriority;
   substitutes: ItemSubstitutes | null;
   quantity: number;
@@ -279,6 +290,8 @@ export interface ItemInput {
   notes?: string | null;
   /** Replaces every detail; `[]` or null clears them. */
   specs?: ItemSpec[] | null;
+  /** Replaces every option; `[]` or null clears them. */
+  options?: ItemOption[] | null;
   priority?: ItemPriority;
   substitutes?: ItemSubstitutes | null;
   quantity?: number;

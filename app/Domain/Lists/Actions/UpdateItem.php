@@ -47,7 +47,7 @@ final class UpdateItem
         if ($changed !== null) {
             ClaimerNotice::dispatch($changed);
         }
-        if (array_intersect($fields, ['name', 'notes', 'url']) !== []) {
+        if (array_intersect($fields, ['name', 'notes', 'url', 'options']) !== []) {
             DuplicateCheck::queue($item);
         }
 

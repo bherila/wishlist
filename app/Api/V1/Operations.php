@@ -133,6 +133,7 @@ final class Operations
             'currency' => Schema::string(3, 'ISO 4217 code; defaults to USD.', min: 3),
             'notes' => Schema::string(5000, nullable: true),
             'specs' => ['anyOf' => [self::specsSchema(), ['type' => 'null']], 'description' => 'Structured details such as Size or Colour, in display order. Replaces every detail; send [] or null to clear them.'],
+            'options' => ['anyOf' => [self::optionsSchema(), ['type' => 'null']], 'description' => 'Other ways to get this item, such as other shops, models or used listings; any one of them is fine, and a claim covers whichever the guest buys. Keep the main pick in name and url. Replaces every option; send [] or null to clear them.'],
             'priority' => Schema::enum(ItemRules::PRIORITIES, 'How much you want it: high shows as "Most wanted", low as "Just an idea". Defaults to normal.'),
             'substitutes' => Schema::enum(ItemRules::SUBSTITUTES, 'exact_only: only this exact item; similar_ok: something similar is fine; null: not said.', nullable: true),
             'quantity' => Schema::integer('How many are wanted, for example 8 place settings.', 1, 1000),
@@ -210,7 +211,7 @@ final class Operations
                 Effect::LocalWrite, new Requirement(['lists:write']), 'POST', '/lists/{list}/archive', [ListHandler::class, 'archive'],
                 Schema::object(['list' => $listId], ['list']), self::data($detail), idempotent: true),
 
-            self::op('items.create', 'Add item', 'Add an item to a list you own.',
+            self::op('items.create', 'Add item', 'Add an item to a list you own. When several products or listings would each do (other shops, models, used listings), add one item with the main pick in name and url and the rest in options, not one item each.',
                 Effect::LocalWrite, new Requirement(['lists:write']), 'POST', '/lists/{list}/items', [ItemHandler::class, 'store'],
                 Schema::object(['list' => $listId, ...$itemFields], ['list', 'name']), self::data($item), [201]),
             self::op('items.update', 'Update item', 'Change an item on a list you own. Send only the fields to change.',
@@ -562,6 +563,7 @@ final class Operations
             'currency' => Schema::string(3),
             'notes' => Schema::string(5000, nullable: true),
             'specs' => self::specsSchema(),
+            'options' => self::optionsSchema(),
             'priority' => Schema::enum(ItemRules::PRIORITIES),
             'substitutes' => Schema::enum(ItemRules::SUBSTITUTES, nullable: true),
             'quantity' => Schema::integer(min: 1),
@@ -582,7 +584,7 @@ final class Operations
             'my_claim_quantity' => Schema::integer('Guests only: how many you claimed.'),
             'my_claim_done' => Schema::boolean('Guests only: you marked your claim done.'),
             'message_count' => Schema::integer('Guests only: messages in both audiences.'),
-        ], ['id', 'list_id', 'name', 'url', 'price_estimate_cents', 'currency', 'notes', 'specs', 'priority', 'substitutes', 'quantity', 'position', 'question_count']);
+        ], ['id', 'list_id', 'name', 'url', 'price_estimate_cents', 'currency', 'notes', 'specs', 'options', 'priority', 'substitutes', 'quantity', 'position', 'question_count']);
     }
 
     /**
@@ -597,6 +599,21 @@ final class Operations
             'value' => Schema::string(ItemRules::SPEC_VALUE_MAX, 'For example M, navy, or "10.5 wide".', min: 1),
             'flexible' => Schema::boolean('Something close to this value is fine ("or similar"). Defaults to false.'),
         ], ['name', 'value']), ItemRules::MAX_SPECS);
+    }
+
+    /**
+     * An item's other options: alternatives to its main pick, any one of which will do.
+     *
+     * @return array<string, mixed>
+     */
+    private static function optionsSchema(): array
+    {
+        return Schema::list(Schema::object([
+            'name' => Schema::string(ItemRules::OPTION_NAME_MAX, 'The model or listing, for example "DryGuy Force Dry".', min: 1),
+            'url' => Schema::string(2048, 'An http or https link to it, for example the shop page.', nullable: true),
+            'price_estimate_cents' => Schema::integer('Estimated price in minor units, in the item\'s currency.', nullable: true),
+            'notes' => Schema::string(ItemRules::OPTION_NOTES_MAX, 'For example "used, good condition".', nullable: true),
+        ], ['name']), ItemRules::MAX_OPTIONS);
     }
 
     /** @return array<string, mixed> */
