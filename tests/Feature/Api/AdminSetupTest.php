@@ -102,6 +102,31 @@ final class AdminSetupTest extends TestCase
         $this->withToken('test-token')->getJson('/api/v1/lists')->assertOk();
     }
 
+    public function test_user_search_treats_underscore_percent_backslash_and_the_escape_character_literally(): void
+    {
+        $make = function (string $name, string $email): User {
+            $user = User::factory()->create(['name' => $name, 'email' => $email]);
+            $user->forceFill(['oauth_provider' => 'example-id', 'oauth_subject' => 'subject-'.$user->id])->save();
+
+            return $user;
+        };
+        $underscore = $make('Ann Smith', 'ann_smith@example.test');
+        $make('Ann Xsmith', 'annxsmith@example.test');
+        $percent = $make('Half 50% Off', 'half@example.test');
+        $make('Half 500 Off', 'fivehundred@example.test');
+        $backslash = $make('Back\\slash', 'back@example.test');
+        $bang = $make('Wow!Yes', 'wow@example.test');
+        $make('WowXYes', 'wowx@example.test');
+
+        $ids = fn (string $q): array => array_column($this->withToken('test-token')->getJson('/api/v1/admin/users?q='.rawurlencode($q))->assertOk()->json('data'), 'id');
+
+        $this->assertSame([$underscore->id], $ids('ann_smith'));
+        $this->assertSame([$percent->id], $ids('50%'));
+        $this->assertSame([$backslash->id], $ids('Back\\slash'));
+        $this->assertSame([$bang->id], $ids('Wow!Y'));
+        $this->assertSame([], $ids('_nn_'));
+    }
+
     public function test_admin_creates_for_the_selected_owner_and_mcp_item_writes_are_audited_to_the_actual_admin(): void
     {
         $owner = $this->fixture->owner;
