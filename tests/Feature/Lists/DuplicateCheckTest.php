@@ -162,9 +162,15 @@ final class DuplicateCheckTest extends TestCase
         $this->assertSame(2, McpRequest::query()->count());
 
         Passport::actingAs($this->f->guest, [Scopes::MCP_USE, 'claims:write']);
-        $claim = $this->tool('claim_genai_request', ['queue' => DuplicateCheck::QUEUE])->json('result.structuredContent.request');
+        // Both questions are claimable; answer the one about the scarf.
+        $claims = [];
+        foreach ([1, 2] as $attempt) {
+            $claimed = $this->tool('claim_genai_request', ['queue' => DuplicateCheck::QUEUE])->json('result.structuredContent.request');
+            $this->assertIsArray($claimed);
+            $claims[$claimed['id']] = $claimed;
+        }
+        $claim = $claims[$asked->id] ?? null;
         $this->assertIsArray($claim);
-        $this->assertSame($asked->id, $claim['id']);
         $this->tool('complete_genai_request', [
             'request_id' => $claim['id'],
             'lease_token' => $claim['lease_token'],
