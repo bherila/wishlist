@@ -16,6 +16,7 @@ their results; they hold no business rules of their own.
 | `claims` | `item_id`, `user_id`, `quantity`, `done_at` (the claimer marked it bought), `created_at`. Unique (`item_id`, `user_id`). No claim raises the sum per item past `items.quantity`, but an owner can lower the quantity below it (see Claiming). Releasing deletes the row. |
 | `item_messages` | ulid `id`, `item_id`, `author_id` (null for system notices), `audience` `guests\|everyone`, `body` (≤5000, plain text), `source` `web\|email\|api\|system`, `email_message_id` (unique), `created_at`. Immutable. |
 | `item_followers` | (`item_id`, `user_id`), `muted_at`. Claiming or posting follows an item; muting stops its email and push. |
+| `already_have` | ulid `id`, `list_id`, `name` (≤200), `url` (http/https), `notes` (≤500); at most 100 per list. Things the owners already have, so nobody buys them again. Owners write them; everyone on the list sees them; nothing to claim. |
 | `gifts` | ulid `id`, `list_id`, `user_id` (the giver), `name` (≤200), `notes` (≤1000). Other gifts: what a guest got the owner that is not on the list. Every guest sees them; only the giver changes them; owners never see them. |
 | `gift_matches` | ulid `id`, `gift_id`, `item_id`, `source` `check\|guest`, `reason` (≤500), `proposed_by_id`, `dismissed_at`. Unique (`gift_id`, `item_id`). "This item may be that gift", for the giver to link (the gift becomes their done claim) or dismiss. Guests only. |
 | `user_ai_keys`, `ai_spend` | A person's own model key for the duplicate check (encrypted, never returned), and the deployment key's spend per month. |
@@ -96,7 +97,7 @@ Both the list and the card share `ListBase`:
 
 `member_count` counts the people the list is shared with: active guest members, joined or not.
 
-- **`list()`** adds `member_id` (the viewer's member row) and `items` (item shapes for the viewer, by position). An owner's list also has `pending_member_count`: members who have not opened their invite yet.
+- **`list()`** adds `member_id` (the viewer's member row), `items` (item shapes for the viewer, by position) and `already_have` (the same for every role, oldest first). An owner's list also has `pending_member_count`: members who have not opened their invite yet.
 - **Guest list and guest card** add unit counts across the list: `available_count`, `total_quantity` and `my_claim_count`. The guest list also has `gifts` (other gifts) and `gift_matches` (pending matches).
 - **`Projections::dashboard(user)`** returns `{ "mine": [owner cards], "shared": [guest cards] }`.
 
@@ -149,6 +150,7 @@ Each Action is a plain class with a `handle()` method. It validates its input, a
 | `lists.create` | `CreateList` (the creator becomes an owner member) | anyone |
 | `lists.update` / `lists.archive` | `UpdateList` / `ArchiveList` (archived: read-only) | owner |
 | `items.create` / `update` / `delete` / `reorder` | `CreateItem` / `UpdateItem` / `DeleteItem` / `ReorderItems` | owner |
+| `already_have.create` / `update` / `delete` | `AddAlreadyHave` / `UpdateAlreadyHave` / `RemoveAlreadyHave`: something the owners already have. Every member sees it in `lists.get` (`already_have`); it cannot be claimed | owner |
 | `claims.claim` | `ClaimItem` (sets the caller's quantity; row-locked) | guest |
 | `claims.update` | `MarkClaimDone` (the caller's own claim: done or not; other guests see it) | guest |
 | `claims.release` | `ReleaseClaim` | guest |

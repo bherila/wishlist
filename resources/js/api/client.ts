@@ -10,6 +10,8 @@ import { fetchWrapper } from '@/fetchWrapper';
 import type {
   AiKeyInput,
   AiKeyStatus,
+  AlreadyHave,
+  AlreadyHaveInput,
   Context,
   DeploymentSettings,
   DetailSuggestion,
@@ -49,6 +51,8 @@ export const paths = {
   detailSuggestions: () => `${BASE}/item-detail-suggestions`,
   claim: (item: Ulid) => `${BASE}/items/${seg(item)}/claim`,
   gifts: (list: Ulid) => `${BASE}/lists/${seg(list)}/gifts`,
+  alreadyHaveList: (list: Ulid) => `${BASE}/lists/${seg(list)}/already-have`,
+  alreadyHave: (entry: Ulid) => `${BASE}/already-have/${seg(entry)}`,
   aiKey: () => `${BASE}/me/ai-key`,
   adminSettings: () => `${BASE}/admin/settings`,
   gift: (gift: Ulid) => `${BASE}/gifts/${seg(gift)}`,
@@ -122,6 +126,10 @@ export const api = {
   setAiKey: (input: AiKeyInput) => put<AiKeyStatus>(paths.aiKey(), input),
   /** `ai_key.delete`: forget it. */
   deleteAiKey: () => del<AiKeyStatus>(paths.aiKey()),
+  /** `already_have.create` (owners): something you already have, so nobody buys it again. */
+  addAlreadyHave: (list: Ulid, input: AlreadyHaveInput) => post<AlreadyHave>(paths.alreadyHaveList(list), input),
+  /** `already_have.delete` (owners). */
+  removeAlreadyHave: (entry: Ulid) => del<unknown>(paths.alreadyHave(entry)),
   /** `gifts.create` (guest only): something got for the owner that is not on the list. */
   addGift: (list: Ulid, input: GiftInput) => post<Gift>(paths.gifts(list), input),
   /** `gifts.delete` (guest only, the giver). */

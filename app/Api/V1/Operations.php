@@ -7,6 +7,7 @@ namespace App\Api\V1;
 use App\Api\V1\Handlers\AdminSettingsHandler;
 use App\Api\V1\Handlers\AdminSetupHandler;
 use App\Api\V1\Handlers\AiKeyHandler;
+use App\Api\V1\Handlers\AlreadyHaveHandler;
 use App\Api\V1\Handlers\ClaimHandler;
 use App\Api\V1\Handlers\ContextHandler;
 use App\Api\V1\Handlers\GiftHandler;
@@ -17,6 +18,7 @@ use App\Api\V1\Handlers\MessageHandler;
 use App\Api\V1\Handlers\NotificationHandler;
 use App\Domain\Lists\Actions\SuggestItemDetails;
 use App\Domain\Lists\Projections\ListProjection;
+use App\Domain\Lists\Validation\AlreadyHaveRules;
 use App\Domain\Lists\Validation\ItemRules;
 use App\Models\UserAiKey;
 use App\Support\ProviderAdministration;
@@ -109,6 +111,12 @@ final class Operations
         $giftFields = [
             'name' => Schema::string(200, 'What you got them, for example "Blue rain jacket".', min: 1),
             'notes' => Schema::string(1000, nullable: true),
+        ];
+        $alreadyHaveId = Schema::id('The entry id, from a list\'s already_have.');
+        $alreadyHaveFields = [
+            'name' => Schema::string(AlreadyHaveRules::NAME_MAX, 'What you already have, for example "Le Creuset 5.5 qt Dutch oven".', min: 1),
+            'url' => Schema::string(2048, 'An http or https link to it.', nullable: true),
+            'notes' => Schema::string(AlreadyHaveRules::NOTES_MAX, nullable: true),
         ];
         $memberId = ['type' => ['integer', 'string'], 'description' => 'The member id.', 'maxLength' => 26, 'minimum' => 1];
         $listFields = [
@@ -220,6 +228,15 @@ final class Operations
                     'name' => Schema::string(ItemRules::SPEC_NAME_MAX),
                     'values' => Schema::list(Schema::string(ItemRules::SPEC_VALUE_MAX), SuggestItemDetails::VALUES_PER_NAME),
                 ], ['name', 'values']), SuggestItemDetails::NAMES))),
+            self::op('already_have.create', 'Add something you already have', 'Tell the people on a list you own about something you already have, so nobody buys it again. Everyone on the list sees it; nobody can claim it.',
+                Effect::LocalWrite, new Requirement(['lists:write']), 'POST', '/lists/{list}/already-have', [AlreadyHaveHandler::class, 'store'],
+                Schema::object(['list' => $listId, ...$alreadyHaveFields], ['list', 'name']), self::data(self::alreadyHaveSchema()), [201]),
+            self::op('already_have.update', 'Edit something you already have', 'Change an entry in a list\'s "Already have". Send only the fields to change.',
+                Effect::LocalWrite, new Requirement(['lists:write']), 'PUT', '/already-have/{entry}', [AlreadyHaveHandler::class, 'update'],
+                Schema::object(['entry' => $alreadyHaveId, ...$alreadyHaveFields], ['entry']), self::data(self::alreadyHaveSchema()), idempotent: true),
+            self::op('already_have.delete', 'Remove something you already have', 'Remove an entry from a list\'s "Already have".',
+                Effect::Destructive, new Requirement(['lists:write']), 'DELETE', '/already-have/{entry}', [AlreadyHaveHandler::class, 'destroy'],
+                Schema::object(['entry' => $alreadyHaveId], ['entry']), self::data(Schema::object(['id' => $alreadyHaveId, 'removed' => Schema::boolean()], ['id', 'removed'])), idempotent: true),
             self::op('items.follow', 'Follow item', 'Get emails and pushes for new messages on an item.',
                 Effect::LocalWrite, new Requirement(['notifications:write']), 'POST', '/items/{item}/follow', [ItemHandler::class, 'follow'],
                 Schema::object(['item' => $itemId], ['item']), $none, idempotent: true),
@@ -440,6 +457,7 @@ final class Operations
         return Schema::object([
             ...self::listFields(),
             'items' => Schema::list(self::itemSchema(), 2000),
+            'already_have' => Schema::list(self::alreadyHaveSchema(), AlreadyHaveRules::MAX_PER_LIST, 'Things the owners already have, so nobody buys them again. They cannot be claimed.'),
             'member_id' => ['type' => ['integer', 'string', 'null'], 'maxLength' => 26, 'description' => 'Your member row on the list.'],
             'pending_member_count' => Schema::integer('Owners only: members who have not opened their invitation.'),
             'available_count' => Schema::integer('Guests only: units still available across all items.'),
@@ -505,6 +523,18 @@ final class Operations
             'dismissed' => Schema::boolean(),
             'created_at' => Schema::dateTime(),
         ], ['id', 'gift_id', 'item_id', 'source', 'reason', 'dismissed', 'created_at']);
+    }
+
+    /** @return array<string, mixed> */
+    private static function alreadyHaveSchema(): array
+    {
+        return Schema::object([
+            'id' => Schema::id('The entry id.'),
+            'name' => Schema::string(AlreadyHaveRules::NAME_MAX),
+            'url' => Schema::string(2048, nullable: true),
+            'notes' => Schema::string(AlreadyHaveRules::NOTES_MAX, nullable: true),
+            'created_at' => Schema::dateTime(),
+        ], ['id', 'name', 'url', 'notes', 'created_at']);
     }
 
     /** @return array<string, mixed> */

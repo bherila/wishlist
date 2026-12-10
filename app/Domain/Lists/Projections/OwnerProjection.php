@@ -6,7 +6,9 @@ use App\Domain\Lists\Invitations\ProviderInvitationStatus;
 use App\Domain\Lists\ListViewer;
 use App\Domain\Lists\MemberRole;
 use App\Domain\Lists\MessageAudience;
+use App\Domain\Lists\Validation\AlreadyHaveRules;
 use App\Domain\Lists\Validation\ItemRules;
+use App\Models\AlreadyHave;
 use App\Models\Item;
 use App\Models\ItemMessage;
 use App\Models\ListMember;
@@ -38,6 +40,25 @@ class OwnerProjection implements ListProjection
 
         return $this->listFields($list) + $this->listExtras() + [
             'items' => $items->map(fn (Item $item): array => $this->item($item))->values()->all(),
+            'already_have' => $list->alreadyHave()->orderBy('created_at')->orderBy('id')->limit(AlreadyHaveRules::MAX_PER_LIST)->get()
+                ->map(fn (AlreadyHave $entry): array => self::alreadyHave($entry))->values()->all(),
+        ];
+    }
+
+    /**
+     * Something the owners already have. Owner-written and claim-free, so every role sees the
+     * same fields.
+     *
+     * @return array<string, mixed>
+     */
+    public static function alreadyHave(AlreadyHave $entry): array
+    {
+        return [
+            'id' => $entry->id,
+            'name' => $entry->name,
+            'url' => $entry->url,
+            'notes' => $entry->notes,
+            'created_at' => $entry->created_at->toJSON(),
         ];
     }
 

@@ -117,6 +117,9 @@ final class CodeExecutionTest extends TestCase
         $this->tool(CodeMode::EXECUTE, ['code' => 'console.log("started"); while (true) {}'])
             ->assertJsonPath('result.isError', true)
             ->assertJsonPath('result.content.0.text', "The code ran past its time limit.\n\nconsole output:\nstarted");
+        // The limit is wall-clock time. The finite runs below take a few hundred milliseconds
+        // on a busy parallel runner, so they get the default limit, not the one just tripped.
+        config(['agent_api.code_execution.cpu_ms' => 2_000]);
         // Empty lines count too: 20 KB of console output is at most 5,000 entries.
         $this->tool(CodeMode::EXECUTE, ['code' => 'for (let i = 0; i < 20000; i++) console.log(); return 1;'])
             ->assertJsonPath('result.structuredContent.logs_truncated', true)

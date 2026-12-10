@@ -55,7 +55,7 @@ const base = {
 };
 
 export function guestList(items: GuestItem[] = [guestItem(), claimedByOther()]): GuestList {
-  return { ...base, role: 'guest', items, gifts: [], gift_matches: [] };
+  return { ...base, role: 'guest', items, already_have: [], gifts: [], gift_matches: [] };
 }
 
 /**

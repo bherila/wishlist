@@ -159,9 +159,26 @@ export interface GuestItem extends OwnerItem {
   message_count: number;
 }
 
+/** Something the owners already have, so nobody buys it again. Everyone on the list sees it; nobody claims it. */
+export interface AlreadyHave {
+  id: Ulid;
+  name: string;
+  url: string | null;
+  notes: string | null;
+  created_at: IsoDateTime;
+}
+
+export interface AlreadyHaveInput {
+  name: string;
+  url?: string | null;
+  notes?: string | null;
+}
+
 export interface OwnerList extends ListBase {
   role: 'owner';
   items: OwnerItem[];
+  /** Things the owners already have. */
+  already_have: AlreadyHave[];
   /** Members who have not opened their invite yet. */
   pending_member_count: number;
 }
@@ -169,6 +186,8 @@ export interface OwnerList extends ListBase {
 export interface GuestList extends ListBase {
   role: 'guest';
   items: GuestItem[];
+  /** Things the owners already have: please don't buy them. */
+  already_have: AlreadyHave[];
   /** Other gifts guests got the owner that are not on the list. */
   gifts: Gift[];
   /** Items that may be one of those gifts, waiting for the giver. */
