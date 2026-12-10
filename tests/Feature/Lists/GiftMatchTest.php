@@ -76,6 +76,17 @@ final class GiftMatchTest extends TestCase
         $this->assertTrue($other['claims'][0]['done']);
     }
 
+    public function test_a_second_link_of_a_gift_already_linked_is_refused_and_claims_nothing(): void
+    {
+        // Two tabs: both hold the gift; the first link wins.
+        $stale = Gift::query()->findOrFail($this->f->gift->id);
+        app(LinkGift::class)->handle($this->f->guest, $this->f->gift, ['item' => $this->f->plainItem->id]);
+
+        $this->assertThrows(fn () => app(LinkGift::class)->handle($this->f->guest, $stale, ['item' => $this->f->partialItem->id]), ModelNotFoundException::class);
+        $this->assertSame(0, Claim::query()->where('item_id', $this->f->partialItem->id)->where('user_id', $this->f->guest->id)->count());
+        $this->assertSame(1, ListEvent::query()->where('type', ListEventType::GiftLinked)->count());
+    }
+
     public function test_linking_to_an_item_someone_else_already_has_is_refused_and_keeps_the_gift(): void
     {
         // Gary claimed 3 of the 8 place settings; the claimedItem (1 of 1) is Gwen's own, so use Gary's gift.

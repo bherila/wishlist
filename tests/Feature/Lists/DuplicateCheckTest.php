@@ -149,6 +149,69 @@ final class DuplicateCheckTest extends TestCase
         $this->assertNotContains('claim_genai_request', array_column((array) $this->mcp('tools/list')->json('result.tools'), 'name'));
     }
 
+    public function test_an_answer_about_an_older_description_is_dropped(): void
+    {
+        FakeModel::answers([], deploymentKey: false);
+        config(['genai.mcp.enabled' => true]);
+        $item = $this->addItem('Blue scarf');
+        $asked = McpRequest::query()->sole();
+        $this->assertSame(DuplicateCheck::fingerprint($item), $asked->metadata['wishlist_item_fingerprint'] ?? null);
+
+        // The owner renames it while the question waits; the edit asks again.
+        app(UpdateItem::class)->handle($this->f->owner, $item, ['name' => 'Garden hose']);
+        $this->assertSame(2, McpRequest::query()->count());
+
+        Passport::actingAs($this->f->guest, [Scopes::MCP_USE, 'claims:write']);
+        // Both questions are claimable; answer the one about the scarf.
+        $claims = [];
+        foreach ([1, 2] as $attempt) {
+            $claimed = $this->tool('claim_genai_request', ['queue' => DuplicateCheck::QUEUE])->json('result.structuredContent.request');
+            $this->assertIsArray($claimed);
+            $claims[$claimed['id']] = $claimed;
+        }
+        $claim = $claims[$asked->id] ?? null;
+        $this->assertIsArray($claim);
+        $this->tool('complete_genai_request', [
+            'request_id' => $claim['id'],
+            'lease_token' => $claim['lease_token'],
+            'response' => ['text' => '', 'tool_calls' => [['name' => 'report_matches', 'input' => ['matches' => [['gift_id' => $this->f->gift->id, 'reason' => 'Same scarf.']]]]]],
+            'executor' => ['client' => 'test'],
+        ])->assertJsonPath('result.isError', false);
+        $this->assertSame(0, $this->withoutMockingConsoleOutput()->artisan('genai:mcp:deliver'));
+
+        $this->assertSame(0, GiftMatch::query()->where('item_id', $item->id)->count(), 'The answer was about a scarf; the item is a hose now.');
+    }
+
+    public function test_an_unreadable_personal_key_falls_through_to_the_mailbox(): void
+    {
+        FakeModel::answers([], deploymentKey: false);
+        config(['genai.mcp.enabled' => true]);
+        UserAiKey::query()->create(['user_id' => $this->f->guest->id, 'provider' => 'anthropic', 'api_key' => 'sk-gwens-own-key']);
+        // As after an APP_KEY rotation: the stored ciphertext no longer decrypts.
+        DB::table('user_ai_keys')->where('user_id', $this->f->guest->id)->update(['api_key' => 'not-a-ciphertext']);
+
+        $this->addItem('Blue scarf');
+
+        $this->assertSame([], FakeModel::requests());
+        $this->assertSame([(string) $this->f->guest->id], McpRequest::query()->get()->map(fn (McpRequest $request): string => (string) ($request->metadata['wishlist_user_id'] ?? ''))->all());
+    }
+
+    public function test_every_one_of_a_givers_gifts_is_checked_in_batches(): void
+    {
+        foreach (range(1, DuplicateCheck::BATCH + 10) as $n) {
+            Gift::query()->create(['list_id' => $this->f->list->id, 'user_id' => $this->f->guest->id, 'name' => 'Gift '.$n]);
+        }
+        $newest = Gift::query()->create(['list_id' => $this->f->list->id, 'user_id' => $this->f->guest->id, 'name' => 'The newest gift']);
+        FakeModel::answers([['gift_id' => $newest->id, 'reason' => 'Same.']]);
+
+        $item = $this->addItem('The newest gift');
+
+        $bodies = array_map(static fn ($request): string => $request->body(), FakeModel::requests());
+        $this->assertCount(2, $bodies, 'One giver, '.(DuplicateCheck::BATCH + 12).' gifts: two questions.');
+        $this->assertSame(1, count(array_filter($bodies, fn (string $body): bool => str_contains($body, $newest->id))));
+        $this->assertSame($newest->id, GiftMatch::query()->where('item_id', $item->id)->sole()->gift_id);
+    }
+
     public function test_a_queued_question_is_refused_once_the_giver_leaves_the_list(): void
     {
         FakeModel::answers([], deploymentKey: false);

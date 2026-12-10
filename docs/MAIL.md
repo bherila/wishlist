@@ -152,11 +152,13 @@ JSON ([inbound parsing](https://developers.brevo.com/docs/inbound-parse-webhooks
 `POST /api/inbound-mail/brevo` (`BrevoInboundWebhookController`) takes it:
 
 1. `throttle:inbound-mail-brevo` (60 a minute per address), then
-   `VerifyBrevoInboundToken`, before the body is read: `404` while
+   `VerifyBrevoInboundToken`, before the body is validated: `404` while
    `MAIL_INBOUND_BREVO_TOKEN` is unset, `401` unless the request carries it as
    `Authorization: Bearer <token>` or `?token=<token>` (constant-time compare), `413` over
    `MAIL_INBOUND_BREVO_MAX_REQUEST_BYTES` (12 MiB). Brevo signs nothing, so the token is the
-   only credential.
+   only credential. Laravel decodes a JSON body once when it captures the request (within
+   the web server's and PHP's limits); the global `TrimStrings` and
+   `ConvertEmptyStringsToNull`, which would walk it before this guard, skip this path.
 2. `BrevoInboundRequest` bounds the payload: at most 50 `items`, each field typed and
    sized. A malformed payload answers `422`.
 3. Each item not addressed to an `r-<token>` address on an accepted reply domain (To, Cc

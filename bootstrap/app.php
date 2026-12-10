@@ -46,6 +46,14 @@ return Application::configure(basePath: dirname(__DIR__))
         // Then a generous backstop on every web write, in its own bucket
         // (App\Support\RateLimits); routes that send mail keep a tighter limiter of their own.
         $middleware->web(append: [RequireActiveProviderSession::class, 'throttle:web-writes']);
+
+        // The global TrimStrings and ConvertEmptyStringsToNull walk every string of a request
+        // body before any route middleware runs. The Brevo inbound webhook's route throttles
+        // and authenticates first (VerifyBrevoInboundToken), so a request without the token
+        // must not cost that walk; and a mail body is copied verbatim, not trimmed.
+        $brevoInbound = fn (Request $request): bool => $request->is('api/inbound-mail/brevo');
+        $middleware->trimStrings(except: [$brevoInbound]);
+        $middleware->convertEmptyStringsToNull(except: [$brevoInbound]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         // An unauthenticated agent request answers the RFC 9728 challenge naming its own

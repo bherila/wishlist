@@ -9,7 +9,7 @@ use Illuminate\Foundation\Http\FormRequest;
  * `{"items": [{Uuid, MessageId, InReplyTo, From, To, Cc, ReplyTo, Recipients, SentAtDate,
  * Subject, RawTextBody, RawHtmlBody, ExtractedMarkdownMessage, Headers, ...}]}`.
  *
- * Authentication happened in VerifyBrevoInboundToken, before the body was read. These rules
+ * Authentication happened in VerifyBrevoInboundToken, before validation. These rules
  * bound sizes and types; fields that may legitimately be missing on one message are
  * nullable and objects are bounded by size rather than by a key list, so one odd item or
  * a field Brevo adds later does not refuse a batch (Brevo would discard all of it).

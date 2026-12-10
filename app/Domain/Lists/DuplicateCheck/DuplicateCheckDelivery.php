@@ -11,7 +11,8 @@ use Bherila\GenAiLaravel\Mcp\Models\McpRequest;
 /**
  * Applies an answer a guest's own AI client gave to a queued duplicate check (genai:mcp:deliver).
  * Idempotent: a match already proposed is left as it is. Anything that no longer fits, such as
- * a deleted item or a guest who left the list, is acknowledged and dropped.
+ * a deleted item, an item described differently since, or a guest who left the list, is
+ * acknowledged and dropped.
  */
 final class DuplicateCheckDelivery implements CompletionDelivery
 {
@@ -28,6 +29,12 @@ final class DuplicateCheckDelivery implements CompletionDelivery
         $giver = User::query()->find((int) ($metadata['wishlist_user_id'] ?? 0));
         $asked = array_values(array_filter((array) ($metadata['wishlist_gift_ids'] ?? []), is_string(...)));
         if (! $item instanceof Item || ! $giver instanceof User) {
+            return true;
+        }
+        // The owner changed the name, notes or link since the question was asked (questions
+        // wait up to 14 days): the answer is about another description, and a wrong pair
+        // would also take the gift out of later checks. The edit queued a new question.
+        if (($metadata['wishlist_item_fingerprint'] ?? null) !== DuplicateCheck::fingerprint($item)) {
             return true;
         }
         $result = $delivery->payload['result'] ?? null;

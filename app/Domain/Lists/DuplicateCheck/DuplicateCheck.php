@@ -19,6 +19,8 @@ use Bherila\GenAiLaravel\Exceptions\GenAiRateLimitException;
 use Bherila\GenAiLaravel\Mcp\EnqueueOptions;
 use Bherila\GenAiLaravel\Mcp\McpClientFactory;
 use Bherila\GenAiLaravel\Mcp\Models\McpMailbox;
+use Closure;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -36,6 +38,12 @@ final class DuplicateCheck
     public const string MAILBOX = 'wishlist-duplicate-check';
 
     public const string QUEUE = 'duplicate-check';
+
+    /** Gifts asked about in one question. */
+    public const int BATCH = 50;
+
+    /** Most of one giver's gifts checked against one item: their oldest, in batches. */
+    public const int MAX_GIFTS_PER_GIVER = 500;
 
     public function __construct(private readonly AiSpendLedger $ledger, private readonly McpClientFactory $mailboxes) {}
 
@@ -56,12 +64,26 @@ final class DuplicateCheck
         if ($list->isArchived()) {
             return;
         }
-        foreach ($this->openGifts($item)->groupBy('user_id') as $gifts) {
-            $giver = $gifts->first()?->user;
-            if ($giver instanceof User && ListViewer::for($giver, $list)->isGuest()) {
-                $this->check($item, $giver, $gifts->values());
+        $givers = User::query()->whereIn('id', $this->openGifts($item)->select('user_id'))->orderBy('id')->get();
+        foreach ($givers as $giver) {
+            if (! ListViewer::for($giver, $list)->isGuest()) {
+                continue;
+            }
+            $gifts = $this->openGifts($item)->where('user_id', $giver->id)
+                ->orderBy('created_at')->orderBy('id')->limit(self::MAX_GIFTS_PER_GIVER)->get();
+            foreach ($gifts->chunk(self::BATCH) as $batch) {
+                $this->check($item, $giver, $batch->values());
             }
         }
+    }
+
+    /**
+     * What the question says about the item. An answer to an older description is dropped:
+     * the owner's edit queued a new question (UpdateItem).
+     */
+    public static function fingerprint(Item $item): string
+    {
+        return hash('sha256', json_encode([$item->name, $item->notes, $item->url], JSON_THROW_ON_ERROR));
     }
 
     /**
@@ -89,17 +111,13 @@ final class DuplicateCheck
     /**
      * Gifts on the item's list never yet paired with it, proposed or dismissed.
      *
-     * @return Collection<int, Gift>
+     * @return Builder<Gift>
      */
-    private function openGifts(Item $item): Collection
+    private function openGifts(Item $item): Builder
     {
         return Gift::query()
-            ->with('user')
             ->where('list_id', $item->list_id)
-            ->whereDoesntHave('matches', fn ($matches) => $matches->where('item_id', $item->id))
-            ->orderBy('created_at')->orderBy('id')
-            ->limit(200)
-            ->get();
+            ->whereDoesntHave('matches', fn ($matches) => $matches->where('item_id', $item->id));
     }
 
     /** @param  Collection<int, Gift>  $gifts */
@@ -108,11 +126,11 @@ final class DuplicateCheck
         $ids = array_values(array_map(strval(...), $gifts->pluck('id')->all()));
         foreach ($this->clients($giver) as $source => $client) {
             try {
-                $response = DuplicateCheckPrompt::request($client, $item, $gifts)->generate();
+                $response = DuplicateCheckPrompt::request($client(), $item, $gifts)->generate();
             } catch (GenAiRateLimitException $exception) {
                 throw $exception;
             } catch (Throwable $exception) {
-                // A bad or revoked key, a retired model: try the next backend.
+                // A bad, revoked or undecryptable key, a retired model: try the next backend.
                 Log::warning('Duplicate check backend failed; trying the next one.', ['backend' => $source, 'exception' => $exception::class]);
 
                 continue;
@@ -129,19 +147,20 @@ final class DuplicateCheck
     }
 
     /**
-     * The model backends to try, in order.
+     * The model backends to try, in order. Each is built inside check()'s per-backend error
+     * handling: reading a personal key decrypts it, which fails after an APP_KEY rotation.
      *
-     * @return iterable<string, GenAiClient>
+     * @return iterable<string, Closure(): GenAiClient>
      */
     private function clients(User $giver): iterable
     {
         $provider = config('duplicate_check.provider');
         if (is_string($provider) && $provider !== '' && filled(config("genai.providers.{$provider}.api_key")) && $this->ledger->underBudget()) {
-            yield 'deployment' => GenAiClientFactory::make($provider);
+            yield 'deployment' => fn (): GenAiClient => GenAiClientFactory::make($provider);
         }
         $key = UserAiKey::query()->find($giver->id);
         if ($key instanceof UserAiKey) {
-            yield 'personal' => GenAiClientFactory::make(credentials: match ($key->provider) {
+            yield 'personal' => fn (): GenAiClient => GenAiClientFactory::make(credentials: match ($key->provider) {
                 'gemini' => new GeminiCredentials($key->api_key, $key->model),
                 'bedrock' => new BedrockCredentials($key->api_key, $key->region, model: $key->model),
                 default => new AnthropicCredentials($key->api_key, $key->model),
@@ -172,7 +191,12 @@ final class DuplicateCheck
             queue: self::QUEUE,
             idempotencyKey: 'duplicate-check:'.$item->id.':'.$giver->id.':'.substr($fingerprint, 0, 32),
             expiresAt: now()->addDays(14),
-            metadata: ['wishlist_item_id' => $item->id, 'wishlist_user_id' => $giver->id, 'wishlist_gift_ids' => $gifts->pluck('id')->values()->all()],
+            metadata: [
+                'wishlist_item_id' => $item->id,
+                'wishlist_user_id' => $giver->id,
+                'wishlist_gift_ids' => $gifts->pluck('id')->values()->all(),
+                'wishlist_item_fingerprint' => self::fingerprint($item),
+            ],
         ));
     }
 }

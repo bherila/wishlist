@@ -5,6 +5,7 @@ namespace Tests\Feature\InboundMail;
 use App\Domain\Lists\Actions\PostMessage;
 use App\Domain\Lists\MessageAudience;
 use App\Domain\Lists\MessageSource;
+use App\Http\Middleware\VerifyBrevoInboundToken;
 use App\Mail\HeldReplyMail;
 use App\Mail\ThreadMessageMail;
 use App\Models\InboundEmail;
@@ -12,6 +13,9 @@ use App\Models\ItemFollower;
 use App\Models\ItemMessage;
 use App\Support\InboundMail\InboundStatus;
 use App\Support\InboundMail\ReplyAddress;
+use ArrayObject;
+use Closure;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Testing\TestResponse;
 use RuntimeException;
@@ -77,6 +81,33 @@ final class BrevoInboundWebhookTest extends WiringTestCase
 
         // The query-string form is accepted too, for a webhook that cannot send a header.
         $this->postJson(self::URL.'?token='.self::TOKEN, $this->payload())->assertOk()->assertJsonPath('statuses.posted', 1);
+    }
+
+    public function test_the_body_is_not_normalized_before_the_token_and_size_guard_runs(): void
+    {
+        // Laravel's global TrimStrings and ConvertEmptyStringsToNull walk the whole decoded
+        // body before route middleware. Observe the request as the guard receives it.
+        /** @var ArrayObject<int, array{mixed, mixed}> $seen */
+        $seen = new ArrayObject;
+        $this->app->bind(VerifyBrevoInboundToken::class, fn (): object => new class($seen)
+        {
+            /** @param  ArrayObject<int, array{mixed, mixed}>  $seen */
+            public function __construct(private ArrayObject $seen) {}
+
+            /** @param  Closure(Request): Response  $next */
+            public function handle(Request $request, Closure $next): Response
+            {
+                $this->seen[] = [$request->input('items.0.Subject'), $request->input('items.0.ExtractedMarkdownMessage')];
+
+                return (new VerifyBrevoInboundToken)->handle($request, $next);
+            }
+        });
+        $payload = ['items' => [$this->item(['Subject' => '  Re: Dutch oven  ', 'ExtractedMarkdownMessage' => ''])]];
+
+        $this->deliver($payload, 'Bearer wrong')->assertUnauthorized();
+        $this->deliver($payload)->assertOk()->assertJsonPath('statuses.posted', 1);
+
+        $this->assertSame([['  Re: Dutch oven  ', ''], ['  Re: Dutch oven  ', '']], $seen->getArrayCopy());
     }
 
     public function test_a_reply_posts_through_the_same_action_as_the_web_composer(): void

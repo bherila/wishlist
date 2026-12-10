@@ -58,7 +58,7 @@ Route::match(['POST', 'DELETE'], '/v1/mcp', McpController::class)
     ->name('api.v1.mcp');
 
 // Reply-by-email through Brevo's inbound parsing (docs/MAIL.md, "Brevo inbound parsing").
-// 404 until MAIL_INBOUND_BREVO_TOKEN is set; the token is checked before the body is read.
+// 404 until MAIL_INBOUND_BREVO_TOKEN is set; the token is checked before the body is validated.
 Route::post('/inbound-mail/brevo', BrevoInboundWebhookController::class)
     ->middleware(['throttle:inbound-mail-brevo', VerifyBrevoInboundToken::class])
     ->name('inbound-mail.brevo');

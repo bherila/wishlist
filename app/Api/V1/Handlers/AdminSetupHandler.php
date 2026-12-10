@@ -22,6 +22,7 @@ use App\Domain\Lists\Projections\Projections;
 use App\Http\Requests\AdminUserSearchRequest;
 use App\Models\User;
 use App\Models\WishList;
+use App\Support\LikePattern;
 use App\Support\ProviderAdministration;
 use BWH\Auth\OAuth\Session\ProviderIdentityStatusClient;
 use BWH\Auth\OAuth\Session\ProviderStatusUnavailable;
@@ -41,11 +42,11 @@ final class AdminSetupHandler extends Handler
     public function users(AdminUserSearchRequest $request): JsonResponse
     {
         $this->requireAdmin($request);
-        $q = str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], (string) $request->validated('q'));
+        $pattern = '%'.LikePattern::escape((string) $request->validated('q')).'%';
 
         return $this->data(User::query()->whereNull('disabled_at')->whereNotNull('oauth_subject')
             ->where('oauth_provider', config('bherila-auth.oauth_client.provider'))
-            ->where(fn ($query) => $query->where('name', 'like', '%'.$q.'%')->orWhere('email', 'like', '%'.$q.'%'))
+            ->where(fn ($query) => $query->whereRaw(LikePattern::clause('name'), [$pattern])->orWhereRaw(LikePattern::clause('email'), [$pattern]))
             ->orderBy('id')->limit(25)->get(['id', 'name', 'email'])->toArray());
     }
 

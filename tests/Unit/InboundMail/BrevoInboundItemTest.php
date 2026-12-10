@@ -2,6 +2,7 @@
 
 namespace Tests\Unit\InboundMail;
 
+use App\Support\InboundMail\AutoReplyDetector;
 use App\Support\InboundMail\Brevo\BrevoInboundItem;
 use App\Support\InboundMail\InboundMessage;
 use App\Support\InboundMail\ReplyTextExtractor;
@@ -103,6 +104,9 @@ final class BrevoInboundItemTest extends TestCase
 
         unset($item['MessageId']);
         $this->assertStringStartsWith('item:', BrevoInboundItem::from($item)->sourceId());
+        // A blank Message-ID is no Message-ID: otherwise every such message shares one id.
+        $item['MessageId'] = '  ';
+        $this->assertStringStartsWith('item:', BrevoInboundItem::from($item)->sourceId());
         $this->assertLessThanOrEqual(191, strlen(BrevoInboundItem::from(['Uuid' => [str_repeat('x', 500)]])->sourceId()));
     }
 
@@ -113,11 +117,30 @@ final class BrevoInboundItemTest extends TestCase
         $item['RawHtmlBody'] = null;
 
         $this->assertSame("I'm in for \$40 too. Sage it is!", (new ReplyTextExtractor)->extract($this->message(BrevoInboundItem::from($item))));
+        $item['RawTextBody'] = '';
+        $item['RawHtmlBody'] = ' ';
+        $this->assertSame("I'm in for \$40 too. Sage it is!", (new ReplyTextExtractor)->extract($this->message(BrevoInboundItem::from($item))));
 
         unset($item['ExtractedMarkdownMessage'], $item['From'], $item['Headers']);
         $message = $this->message(BrevoInboundItem::from($item));
         $this->assertNull($message->fromAddress());
         $this->assertNull((new ReplyTextExtractor)->extract($message));
+    }
+
+    public function test_a_report_keeps_its_type_so_it_is_recognised_as_automated(): void
+    {
+        $item = $this->item();
+        $this->assertNull((new AutoReplyDetector)->reason($this->message(BrevoInboundItem::from($item))));
+
+        // RFC 8098 section 9: a read receipt from the recipient's own address, no Auto-Submitted.
+        $item['Headers']['Content-Type'] = 'multipart/report; report-type=disposition-notification; boundary="lost"';
+        $message = $this->message(BrevoInboundItem::from($item));
+        $this->assertStringStartsWith('multipart/report; boundary="=_brevo_', (string) $message->header('Content-Type'));
+        $this->assertSame('multipart-report', (new AutoReplyDetector)->reason($message));
+        $this->assertSame("I'm in for \$40 too. Sage it is!", (new ReplyTextExtractor)->extract($message));
+
+        $item['Headers']['Content-Type'] = ['text/plain', ' Multipart/Report; report-type=delivery-status'];
+        $this->assertSame('multipart-report', (new AutoReplyDetector)->reason($this->message(BrevoInboundItem::from($item))));
     }
 
     private function message(BrevoInboundItem $item): InboundMessage
