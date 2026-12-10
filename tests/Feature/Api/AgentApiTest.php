@@ -316,6 +316,7 @@ final class AgentApiTest extends TestCase
     /** Operations a guest is refused: they are the owners'. */
     private const array GUEST_REFUSED = [
         'lists.update', 'lists.archive', 'items.create', 'items.update', 'items.delete', 'items.reorder',
+        'already_have.create', 'already_have.update', 'already_have.delete',
         'members.invite', 'members.resend', 'members.update', 'members.remove', 'invites.suggest',
     ];
 

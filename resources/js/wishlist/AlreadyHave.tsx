@@ -33,7 +33,7 @@ function AlreadyHaveList({ entries, onRemove }: AlreadyHaveListProps) {
               {entry.name}
               {entry.notes ? <span className='block text-[13px] text-muted-foreground'>{entry.notes}</span> : null}
               {href ? (
-                <a href={href} target='_blank' rel='noopener noreferrer nofollow' className='inline-flex items-center gap-1 text-[13px] font-medium'>
+                <a href={href} target='_blank' rel='noopener noreferrer nofollow' className='flex w-fit items-center gap-1 text-[13px] font-medium'>
                   <LinkIcon className='size-3.5' aria-hidden='true' />
                   {linkDomain(href)}
                 </a>
