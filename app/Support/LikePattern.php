@@ -25,7 +25,12 @@ final class LikePattern
         ]);
     }
 
-    /** `<expression> like ? escape '!'`, for whereRaw with one escaped binding. */
+    /**
+     * `<expression> like ? escape '!'`, for whereRaw with one escaped binding.
+     *
+     * @param  literal-string  $expression
+     * @return literal-string
+     */
     public static function clause(string $expression): string
     {
         return $expression." like ? escape '".self::ESCAPE."'";
