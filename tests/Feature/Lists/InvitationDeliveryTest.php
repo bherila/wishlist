@@ -13,11 +13,18 @@ use App\Mail\InvitationMail;
 use App\Models\ListMember;
 use App\Models\NotificationPreference;
 use BWH\Auth\OAuth\Invitations\ApplicationInvitationError;
+use BWH\Auth\OAuth\Invitations\ApplicationInvitations;
+use BWH\Auth\OAuth\Invitations\InvitationStatus;
+use BWH\Auth\OAuth\Invitations\InviteAuthority;
+use BWH\Auth\OAuth\Invitations\IssuedInvitation;
+use BWH\Auth\OAuth\Invitations\RevokedInvitation;
 use BWH\Auth\Testing\FakeApplicationInvitations;
+use Closure;
 use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Mail;
+use SensitiveParameter;
 use Tests\Support\RecordingPushTransport;
 
 /** InvitationRequested → an email (account here) or a provider invitation (no account yet). */
@@ -200,6 +207,74 @@ final class InvitationDeliveryTest extends WiringTestCase
         app(RevokeProviderInvitation::class)->handle($second);
         $this->assertSame('revoked', $this->provider->invitation(2)['status'] ?? null);
         $this->assertNull($row->refresh()->provider_invitation_link);
+    }
+
+    public function test_an_invitation_created_while_the_removal_was_in_flight_is_still_revoked(): void
+    {
+        $this->provider->refuseNext('create', ApplicationInvitationError::Unavailable);
+        $member = app(InviteMember::class)->handle($this->owner, $this->list, ['email' => 'pending@example.test']);
+        $row = ListMember::query()->findOrFail((int) $member['id']);
+        $this->assertNull($row->provider_invitation_id);
+
+        // The removal loaded the row before the in-flight create stored its invitation, so its
+        // event carries none; the invitation lands on the (still removed) row just after.
+        Event::fake([MemberRemoved::class]);
+        app(RemoveMember::class)->handle($this->owner, $row);
+        $issued = $this->provider->create('sub'.$this->owner->id, 'pending@example.test');
+        $row->forceFill(['provider_invitation_id' => $issued->id, 'provider_invitation_link' => $issued->link()])->save();
+
+        app(RevokeProviderInvitation::class)->handle($this->removals()[0]);
+
+        $this->assertSame('revoked', $this->provider->invitation($issued->id)['status'] ?? null);
+        $this->assertNull($row->refresh()->provider_invitation_link);
+    }
+
+    public function test_a_member_removed_while_the_provider_was_issuing_gets_no_link_and_the_invitation_is_revoked(): void
+    {
+        // The owner removes the pending member while the provider is still creating the invitation.
+        $owner = $this->owner;
+        $this->app->instance(ApplicationInvitations::class, new class($this->provider, function () use ($owner): void {
+            app(RemoveMember::class)->handle($owner, ListMember::query()->where('email', 'pending@example.test')->firstOrFail());
+        }) implements ApplicationInvitations
+        {
+
+            public function __construct(private readonly ApplicationInvitations $inner, private readonly Closure $during) {}
+
+            public function create(string $actorSubject, #[SensitiveParameter] string $email): IssuedInvitation
+            {
+                ($this->during)();
+
+                return $this->inner->create($actorSubject, $email);
+            }
+
+            public function resend(string $actorSubject, int $invitationId): IssuedInvitation
+            {
+                return $this->inner->resend($actorSubject, $invitationId);
+            }
+
+            public function revoke(string $actorSubject, int $invitationId): RevokedInvitation
+            {
+                return $this->inner->revoke($actorSubject, $invitationId);
+            }
+
+            public function status(string $actorSubject, int $invitationId): InvitationStatus
+            {
+                return $this->inner->status($actorSubject, $invitationId);
+            }
+
+            public function authority(string $actorSubject): InviteAuthority
+            {
+                return $this->inner->authority($actorSubject);
+            }
+        });
+
+        $member = app(InviteMember::class)->handle($this->owner, $this->list, ['email' => 'pending@example.test']);
+
+        $row = ListMember::query()->findOrFail((int) $member['id']);
+        $this->assertNotNull($row->removed_at);
+        $this->assertSame(1, $row->provider_invitation_id);
+        $this->assertNull($row->provider_invitation_link);
+        $this->provider->assertRevoked(1, actor: 'sub'.$this->owner->id);
     }
 
     /** @return list<MemberRemoved> */

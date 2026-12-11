@@ -4,6 +4,7 @@ namespace App\Listeners\Lists;
 
 use App\Domain\Lists\AudiencePushPolicy;
 use App\Domain\Lists\Events\InvitationRequested;
+use App\Domain\Lists\Events\MemberRemoved;
 use App\Domain\Lists\Invitations\ProviderInvitationStatus;
 use App\Domain\Lists\MessageAudience;
 use App\Domain\Lists\Occasion;
@@ -27,6 +28,7 @@ use BWH\Auth\OAuth\Invitations\ApplicationInvitationUnavailable;
 use BWH\Auth\OAuth\Invitations\IssuedInvitation;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Queue\InteractsWithQueue;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use InvalidArgumentException;
 
@@ -43,6 +45,11 @@ use InvalidArgumentException;
  * A provider that is unavailable, rate limited or busy leaves the row `retrying` and the job is
  * released to try again; after the last attempt it is `failed`, and a resend tries again. A
  * refusal that retrying cannot fix (misconfiguration, an ineligible inviter) is `failed` at once.
+ *
+ * A member removed while the provider was issuing their invitation gets no link stored, and the
+ * invitation is revoked (MemberRemoved → RevokeProviderInvitation). A removal that loaded the
+ * row before the invitation landed is covered the other way round: that listener falls back to
+ * the removed row's own invitation.
  */
 final class SendInvitation implements ShouldQueue
 {
@@ -129,14 +136,30 @@ final class SendInvitation implements ShouldQueue
             return;
         }
 
-        $member->forceFill([
-            'provider_invitation_id' => $issued->id,
-            'provider_invitation_link' => $issued->link(),
-            'provider_invitation_actor_id' => $inviter->id,
-            'provider_invitation_status' => $issued->emailSent ? ProviderInvitationStatus::Sent : ProviderInvitationStatus::LinkOnly,
-            'provider_invitation_error' => null,
-            'provider_invitation_attempted_at' => now(),
-        ])->save();
+        $removed = DB::transaction(function () use ($member, $inviter, $issued): ?ListMember {
+            $row = ListMember::query()->lockForUpdate()->find($member->id);
+            if ($row === null) {
+                return null;
+            }
+            $stillWanted = $row->removed_at === null;
+            $row->forceFill([
+                'provider_invitation_id' => $issued->id,
+                // A removed row never holds a working link, not even until the revoke lands.
+                'provider_invitation_link' => $stillWanted ? $issued->link() : null,
+                'provider_invitation_actor_id' => $inviter->id,
+                'provider_invitation_status' => $issued->emailSent ? ProviderInvitationStatus::Sent : ProviderInvitationStatus::LinkOnly,
+                'provider_invitation_error' => null,
+                'provider_invitation_attempted_at' => now(),
+            ])->save();
+
+            return $stillWanted ? null : $row;
+        });
+
+        // Removed while the provider was issuing: the removal had no invitation to end, so end
+        // this one the same way a removal does (RevokeProviderInvitation, with its retries).
+        if ($removed !== null) {
+            MemberRemoved::dispatch($removed, $inviter);
+        }
     }
 
     /** Resend the provider's pending invitation when there is one, else create one. */
