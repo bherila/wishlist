@@ -15,6 +15,10 @@ use Illuminate\Support\Carbon;
  * @property string $id
  * @property string $list_id
  * @property int $user_id
+ * @property int|null $recorded_by
+ * @property string|null $recording_note
+ * @property Carbon|null $confirmed_at
+ * @property-read User|null $recorder
  * @property string|null $owned_match
  * @property string|null $owned_dismissed
  * @property string $name
@@ -28,12 +32,23 @@ class Gift extends Model
 {
     use HasUlids;
 
-    protected $fillable = ['list_id', 'user_id', 'name', 'notes'];
+    protected $fillable = ['recorded_by', 'recording_note', 'list_id', 'user_id', 'name', 'notes'];
+
+    protected function casts(): array
+    {
+        return ['confirmed_at' => 'datetime'];
+    }
 
     /** @return BelongsTo<WishList, $this> */
     public function list(): BelongsTo
     {
         return $this->belongsTo(WishList::class, 'list_id');
+    }
+
+    /** @return BelongsTo<User, $this> */
+    public function recorder(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'recorded_by');
     }
 
     /** @return BelongsTo<User, $this> */

@@ -2,6 +2,7 @@
 
 namespace Tests\Support\OwnerSurfaces\Registrations;
 
+use App\Domain\Lists\Actions\AddGift;
 use App\Domain\Lists\Actions\CreateItem;
 use App\Domain\Lists\Actions\UpdateGift;
 use App\Domain\Lists\Actions\UpdateItem;
@@ -124,6 +125,10 @@ final class WiringSurfaces implements SurfaceRegistrations
                 FakeModel::answers([['gift_id' => $f->gift->id, 'reason' => F::GIFT_SENTINEL.' is this item']]);
                 app(UpdateItem::class)->handle($f->owner, $f->partialItem, ['notes' => 'Any colour']);
             })),
+            'job:App\Jobs\NotifyRecordedGuest' => OwnerSurface::probe(fn (F $f) => OwnerInbox::capture($f, function () use ($f): void {
+                app(AddGift::class)->handle($f->otherGuest, $f->list, ['name' => F::GIFT_SENTINEL, 'on_behalf_of' => $f->guestMember->id]);
+            })),
+            'mail:App\Mail\GuestRecordingMail' => OwnerSurface::exempt('Generic review link sent only by NotifyRecordedGuest after rechecking active guest membership, probed above.'),
             'job:App\Jobs\DeliverPush' => OwnerSurface::exempt('Delivers one payload, already built and audience-checked by a push:* surface probed here, to one device.'),
         ];
     }

@@ -119,6 +119,10 @@ final class Operations
             'notes' => Schema::string(AlreadyHaveRules::NOTES_MAX, nullable: true),
         ];
         $memberId = ['type' => ['integer', 'string'], 'description' => 'The member id.', 'maxLength' => 26, 'minimum' => 1];
+        $recording = [
+            'on_behalf_of' => Schema::integer('Use another joined guest’s membership id from members.list. They are notified.', 1),
+            'recording_note' => Schema::string(500, 'Only the giver and recorder see this note.', nullable: true),
+        ];
         $listFields = [
             'title' => Schema::string(120, 'For example "Katherine\'s birthday list 2027".', min: 1),
             'occasion' => Schema::enum(self::OCCASIONS),
@@ -255,20 +259,26 @@ final class Operations
                 Effect::LocalWrite, new Requirement(['claims:write']), 'POST', '/items/{item}/claim', [ClaimHandler::class, 'claim'],
                 Schema::object(['item' => $itemId, 'quantity' => Schema::integer('How many you will get. Defaults to 1.', 1, 1000)], ['item']),
                 self::data($item), idempotent: true),
-            self::op('claims.update', 'Mark claim done', 'Mark an item you claimed as done (bought, wrapped or given), or not done. Other guests see it; the owners never do.',
+            self::op('claims.claim_on_behalf', 'Claim for another guest', 'Reserve immediately for another guest and notify them. Never replaces their existing claim.',
+                Effect::ExternalWrite, new Requirement(['claims:write']), 'POST', '/items/{item}/claim-on-behalf', [ClaimHandler::class, 'record'],
+                Schema::object(['item' => $itemId, ...$recording, 'quantity' => Schema::integer('Units to reserve.', 1, 1000), 'done' => Schema::boolean('Already bought, or handed over for an owner purchase.')], ['item', 'on_behalf_of']), self::data($item)),
+            self::op('claims.withdraw', 'Withdraw a recording', 'Withdraw a claim you recorded for someone else before they confirm.',
+                Effect::Destructive, new Requirement(['claims:write']), 'POST', '/items/{item}/withdraw-recording', [ClaimHandler::class, 'withdraw'],
+                Schema::object(['item' => $itemId, 'recording' => Schema::string(26, 'The recording.id from the claim.')], ['item', 'recording']), self::data($item), idempotent: true),
+            self::op('claims.update', 'Update your claim', 'Confirm a recorded claim or update your progress. Other guests see completion. Reimbursement stays private to you.',
                 Effect::LocalWrite, new Requirement(['claims:write']), 'PUT', '/items/{item}/claim', [ClaimHandler::class, 'update'],
-                Schema::object(['item' => $itemId, 'done' => Schema::boolean('For owner purchases this means handed over. Otherwise bought, wrapped or given.'), 'reimbursed' => Schema::boolean('Owner purchases only. Track your reimbursement separately.')], ['item']),
+                Schema::object(['item' => $itemId, 'confirm' => Schema::boolean('True to adopt a claim recorded for you.'), 'done' => Schema::boolean('For owner purchases this means handed over. Otherwise bought, wrapped or given.'), 'reimbursed' => Schema::boolean('Owner purchases only. Track your reimbursement separately.')], ['item']),
                 self::data($item), idempotent: true),
             self::op('claims.release', 'Put item back', 'Withdraw your claim on an item, so someone else can get it.',
                 Effect::LocalWrite, new Requirement(['claims:write']), 'DELETE', '/items/{item}/claim', [ClaimHandler::class, 'release'],
                 Schema::object(['item' => $itemId], ['item']), self::data($item), idempotent: true),
-            self::op('gifts.create', 'Record another gift', 'Record something you got the owner that is not on the list, so the other guests do not buy it too. The owners never see it.',
-                Effect::LocalWrite, new Requirement(['claims:write']), 'POST', '/lists/{list}/gifts', [GiftHandler::class, 'store'],
-                Schema::object(['list' => $listId, ...$giftFields], ['list', 'name']), self::data(self::giftSchema()), [201]),
-            self::op('gifts.update', 'Edit another gift', 'Change a gift you recorded.',
+            self::op('gifts.create', 'Record another gift', 'Record something you or another guest got the owner that is not on the list, so the other guests do not buy it too. The owners never see it.',
+                Effect::ExternalWrite, new Requirement(['claims:write']), 'POST', '/lists/{list}/gifts', [GiftHandler::class, 'store'],
+                Schema::object(['list' => $listId, ...$giftFields, ...$recording], ['list', 'name']), self::data(self::giftSchema()), [201]),
+            self::op('gifts.update', 'Edit another gift', 'As the giver, confirm or change a gift recorded for you, edit your own gift, or dismiss a warning.',
                 Effect::LocalWrite, new Requirement(['claims:write']), 'PUT', '/gifts/{gift}', [GiftHandler::class, 'update'],
-                Schema::object(['gift' => $giftId, ...$giftFields, 'dismiss_warning' => Schema::string(64, 'Dismiss your current already_have_warning by token.')], ['gift']), self::data(self::giftSchema()), idempotent: true),
-            self::op('gifts.delete', 'Remove another gift', 'Remove a gift you recorded.',
+                Schema::object(['gift' => $giftId, ...$giftFields, 'confirm' => Schema::boolean('True to adopt a gift recorded for you.'), 'dismiss_warning' => Schema::string(64, 'Dismiss your current already_have_warning by token.')], ['gift']), self::data(self::giftSchema()), idempotent: true),
+            self::op('gifts.delete', 'Remove another gift', 'Remove your gift or withdraw an unconfirmed gift you recorded for another guest.',
                 Effect::Destructive, new Requirement(['claims:write']), 'DELETE', '/gifts/{gift}', [GiftHandler::class, 'destroy'],
                 Schema::object(['gift' => $giftId], ['gift']), self::data(Schema::object(['id' => $giftId, 'removed' => Schema::boolean()], ['id', 'removed'])), idempotent: true),
             self::op('gifts.matches.create', 'Suggest a gift match', 'Say an item on the list may be another gift a guest already got (a gift id from the list\'s gifts). The giver then links or dismisses it. Guests only.',
@@ -290,7 +300,7 @@ final class Operations
                 Schema::object(['item' => $itemId, 'body' => Schema::string(5000, 'Plain text.', min: 1), 'audience' => Schema::enum(self::AUDIENCES, 'Defaults to guests.')], ['item', 'body']),
                 self::data($message), [201]),
 
-            self::op('members.list', 'List members', 'Who is on a list you own, with their invitation status.',
+            self::op('members.list', 'List members', 'List the members of a list you belong to. Use the id of another joined guest for on_behalf_of. Guests see only their own email address.',
                 Effect::Read, new Requirement(['members:read']), 'GET', '/lists/{list}/members', [MemberHandler::class, 'index'],
                 Schema::object(['list' => $listId], ['list']), self::data(Schema::list($member, 1000))),
             self::op('members.invite', 'Invite people', 'Invite people to a list you own by email. Each gets an invitation email.',
@@ -545,6 +555,18 @@ final class Operations
     }
 
     /** @return array<string, mixed> */
+    private static function recordingSchema(): array
+    {
+        return Schema::object([
+            'id' => Schema::string(26),
+            'by' => Schema::string(255),
+            'note' => Schema::string(500, nullable: true),
+            'confirmed' => Schema::boolean(),
+            'can_withdraw' => Schema::boolean(),
+        ], ['id', 'by', 'note', 'confirmed', 'can_withdraw']);
+    }
+
+    /** @return array<string, mixed> */
     private static function giftSchema(): array
     {
         return Schema::object([
@@ -552,8 +574,9 @@ final class Operations
             'name' => Schema::string(200),
             'notes' => Schema::string(1000, nullable: true),
             'user' => self::personSchema(),
+            'recording' => self::recordingSchema(),
             'already_have_warning' => Schema::object(['name' => Schema::string(200), 'token' => Schema::string(64)], ['name', 'token']),
-            'mine' => Schema::boolean('You recorded it.'),
+            'mine' => Schema::boolean('You are the giver.'),
             'created_at' => Schema::dateTime(),
         ], ['id', 'name', 'notes', 'user', 'mine', 'created_at']);
     }
@@ -586,6 +609,7 @@ final class Operations
                 'quantity' => Schema::integer(min: 1),
                 'created_at' => Schema::dateTime(),
                 'mine' => Schema::boolean(),
+                'recording' => self::recordingSchema(),
                 'done' => Schema::boolean('Bought, wrapped or given.'),
             ], ['user', 'quantity', 'created_at', 'mine', 'done']), 1000, 'Guests only.'),
             'claimed_quantity' => Schema::integer('Guests only: units claimed by anyone.'),

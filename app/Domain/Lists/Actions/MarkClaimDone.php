@@ -31,6 +31,10 @@ final class MarkClaimDone
             if ($claim === null) {
                 throw ValidationException::withMessages(['done' => 'Claim it first, then mark it done.']);
             }
+            if ($claim->recorded_by !== null && $claim->confirmed_at === null) {
+                $claim->confirmed_at = now();
+                $claim->save();
+            }
             if ($reimbursed !== null) {
                 if ($locked->amount_paid_cents === null) {
                     throw ValidationException::withMessages(['reimbursed' => 'Only owner purchases can be reimbursed.']);

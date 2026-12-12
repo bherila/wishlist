@@ -1,7 +1,7 @@
 import { Check, ChevronLeft, ExternalLink, Gift, MessageCircle, PackageCheck, ShieldCheck, Undo2, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 
-import type { Gift as OtherGift, GiftMatch, GuestItem, GuestList, Person } from '@/api/types';
+import type { Gift as OtherGift, GiftMatch, GuestItem, GuestList, Member, Person } from '@/api/types';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
@@ -17,6 +17,7 @@ import {
   plural,
   safeHref,
 } from './format';
+import { RecordDialog, RecordingInfo } from './GuestRecording';
 import { ItemBadges } from './ItemBadges';
 import { ItemSpecList } from './ItemSpecs';
 import { LinkedAppCard } from './LinkedAppCard';
@@ -28,17 +29,24 @@ import { errorText } from './Sheet';
 import { type ClaimApi, useGuestClaims } from './useGuestClaims';
 
 interface GuestListViewProps {
+  guests?: Member[];
   list: GuestList;
   me: Pick<Person, 'id' | 'name'>;
   client: ClaimApi & GiftApi;
 }
 
-export function GuestListView({ list, me, client }: GuestListViewProps) {
-  const { items, toast, error, busy, claim, release, setDone, reimburse, replace, setError, undo, dismiss, clearError } = useGuestClaims(list.items, me, client);
+export function GuestListView({ list, me, client, guests = [] }: GuestListViewProps) {
+  const [recording, setRecording] = useState<GuestItem | null | undefined>(undefined);
+  const { changeClaim, items, toast, error, busy, claim, release, setDone, reimburse, replace, setError, undo, dismiss, clearError } = useGuestClaims(list.items, me, client);
   const [gifts, setGifts] = useState<OtherGift[]>(list.gifts);
   const [matches, setMatches] = useState<GiftMatch[]>(list.gift_matches);
   useEffect(() => setGifts(list.gifts), [list.gifts]);
   useEffect(() => setMatches(list.gift_matches), [list.gift_matches]);
+
+  useEffect(() => {
+    const target = window.location.hash.slice(1);
+    if (/^(claim|gift)-/.test(target)) document.getElementById(target)?.scrollIntoView?.({ block: 'center' });
+  }, [list.id]);
 
   const link = async (match: GiftMatch) => {
     try {
@@ -82,6 +90,18 @@ export function GuestListView({ list, me, client }: GuestListViewProps) {
 
   return (
     <div className='flex flex-col gap-6'>
+      {recording !== undefined ? (
+        <RecordDialog guests={guests} item={recording} onClose={() => setRecording(undefined)}
+          onSave={async (input, name, quantity, done) => {
+            if (recording && client.recordClaim) {
+              replace(await client.recordClaim(recording.id, { ...input, quantity, done }));
+            } else if (!recording) {
+              const gift = await client.addGift(list.id, { ...input, name });
+              setGifts((previous) => [...previous, gift]);
+            }
+          }}
+        />
+      ) : null}
       <a href='/' className='inline-flex min-h-11 items-center gap-1 self-start text-sm font-medium'>
         <ChevronLeft className='size-4' aria-hidden='true' />
         Shared with you
@@ -161,6 +181,11 @@ export function GuestListView({ list, me, client }: GuestListViewProps) {
                 key={item.id}
                 item={item}
                 busy={busy.has(item.id)}
+                canRecord={!!client.recordClaim && guests.length > 0 && item.available > 0}
+                onRecord={() => setRecording(item)}
+                onConfirm={() => { const confirm = client.confirmClaim; if (confirm) void changeClaim(item.id, () => confirm(item.id)); }}
+                onWithdraw={(id) => { const withdraw = client.withdrawClaim; if (withdraw) void changeClaim(item.id, () => withdraw(item.id, id)); }}
+                onCorrect={(quantity) => void changeClaim(item.id, () => client.claim(item.id, quantity))}
                 onClaim={() => void claim(item.id)}
                 onRelease={() => void release(item.id)}
                 onReimburse={() => void reimburse(item.id, !item.my_claim_reimbursed)}
@@ -199,7 +224,7 @@ export function GuestListView({ list, me, client }: GuestListViewProps) {
             )}
           </section>
           <GuestAlreadyHave owner={owner} entries={list.already_have ?? []} />
-          <OtherGifts entries={list.already_have} listId={list.id} owner={owner} gifts={gifts} client={client} onChange={setGifts} />
+          <OtherGifts onRecord={guests.length > 0 ? () => setRecording(null) : undefined} entries={list.already_have} listId={list.id} owner={owner} gifts={gifts} client={client} onChange={setGifts} />
           <section className='flex items-start gap-3 rounded-2xl bg-info px-5 py-4 text-info-foreground'>
             <ShieldCheck className='mt-0.5 size-5 shrink-0' aria-hidden='true' />
             <p className='m-0 text-sm leading-relaxed text-info-foreground'>
@@ -238,6 +263,11 @@ export function GuestListView({ list, me, client }: GuestListViewProps) {
 interface GuestItemCardProps {
   item: GuestItem;
   busy: boolean;
+  canRecord: boolean;
+  onRecord: () => void;
+  onConfirm: () => void;
+  onWithdraw: (recording: string) => void;
+  onCorrect: (quantity: number) => void;
   onClaim: () => void;
   onRelease: () => void;
   onReimburse: () => void;
@@ -248,7 +278,7 @@ interface GuestItemCardProps {
   onDismissMatch: (match: GiftMatch) => void;
 }
 
-function GuestItemCard({ item, busy, onClaim, onRelease, onDone, onReimburse, matches, gifts, onLink, onDismissMatch }: GuestItemCardProps) {
+function GuestItemCard({ item, busy, canRecord, onRecord, onConfirm, onWithdraw, onCorrect, onClaim, onRelease, onDone, onReimburse, matches, gifts, onLink, onDismissMatch }: GuestItemCardProps) {
   const status = claimStatus(item);
   const href = item.self_purchased ? null : safeHref(item.url);
   const domain = linkDomain(item.url);
@@ -259,6 +289,7 @@ function GuestItemCard({ item, busy, onClaim, onRelease, onDone, onReimburse, ma
 
   return (
     <li
+      id={`claim-${item.id}`}
       className={cn(
         'flex flex-wrap items-start gap-x-5 gap-y-4 rounded-2xl border p-4 text-foreground sm:px-5.5 sm:py-5',
         status === 'mine' ? 'border-claimed-border bg-card' : status === 'taken' ? 'bg-muted/60' : 'bg-card',
@@ -292,6 +323,24 @@ function GuestItemCard({ item, busy, onClaim, onRelease, onDone, onReimburse, ma
             </span>
           </div>
         ) : null}
+
+        {item.claims.map((claim) => claim.recording ? (
+          <div key={claim.recording.id} className='text-sm'>
+            {claim.mine ? 'Your claim' : `${claim.user.name}’s claim`} · {claim.quantity}
+            <RecordingInfo recording={claim.recording} created={claim.created_at} mine={claim.mine} busy={busy}
+              onConfirm={onConfirm} onWithdraw={() => onWithdraw(claim.recording!.id)} />
+            {claim.mine && (multi || claim.quantity > 1) ? (
+              <form className='mt-2 flex items-center gap-2' onSubmit={(event) => {
+                event.preventDefault();
+                onCorrect(Number(new FormData(event.currentTarget).get('quantity')));
+              }}>
+                <input className='w-20 rounded-md border p-2' name='quantity' type='number' aria-label='Your quantity' required min={1}
+                  max={claim.quantity + item.available} defaultValue={claim.quantity} />
+                <Button size='sm' variant='outline' disabled={busy}>Update quantity</Button>
+              </form>
+            ) : null}
+          </div>
+        ) : null)}
 
         {matches.map((m) => {
           const gift = gifts.find((g) => g.id === m.gift_id);
@@ -388,6 +437,7 @@ function GuestItemCard({ item, busy, onClaim, onRelease, onDone, onReimburse, ma
           </>
         ) : null}
 
+        {canRecord ? <Button variant='ghost' className='text-sm' disabled={busy} onClick={onRecord}>Claim for someone else</Button> : null}
         {status === 'taken' || (status === 'available' && others.length > 0 && !multi) ? (
           <ClaimedBy item={item} />
         ) : null}
