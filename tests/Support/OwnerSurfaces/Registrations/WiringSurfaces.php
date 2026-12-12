@@ -3,6 +3,7 @@
 namespace Tests\Support\OwnerSurfaces\Registrations;
 
 use App\Domain\Lists\Actions\CreateItem;
+use App\Domain\Lists\Actions\UpdateGift;
 use App\Domain\Lists\Actions\UpdateItem;
 use App\Domain\Lists\Events\InvitationRequested;
 use App\Domain\Lists\Events\MessagePosted;
@@ -115,6 +116,10 @@ final class WiringSurfaces implements SurfaceRegistrations
             'listener:App\Listeners\UpdateLastLoginDate' => OwnerSurface::exempt('Stamps the signed-in user\'s own last_login_at; sends nothing.'),
             // The duplicate check finds the census item is Gwen's other gift: it writes a guests-only
             // match and sends nothing to anyone.
+            'job:App\Jobs\CheckGiftAgainstOwned' => OwnerSurface::probe(fn (F $f) => OwnerInbox::capture($f, function () use ($f): void {
+                FakeModel::answers([['entry_id' => $f->alreadyHave->id]]);
+                app(UpdateGift::class)->handle($f->guest, $f->gift, ['notes' => F::GIFT_SENTINEL]);
+            })),
             'job:App\Jobs\CheckItemAgainstGifts' => OwnerSurface::probe(fn (F $f) => OwnerInbox::capture($f, function () use ($f): void {
                 FakeModel::answers([['gift_id' => $f->gift->id, 'reason' => F::GIFT_SENTINEL.' is this item']]);
                 app(UpdateItem::class)->handle($f->owner, $f->partialItem, ['notes' => 'Any colour']);

@@ -130,7 +130,7 @@ describe('GuestListView claim flow', () => {
   });
 
   it('warns about an owned gift before saving and lets its giver dismiss the saved warning', async () => {
-    const entry = { id: 'ENTRY', name: 'Coffee grinder', notes: null, url: null };
+    const entry = { id: 'ENTRY', created_at: '2026-12-01T10:00:00Z', name: 'Coffee grinder', notes: null, url: null };
     const gift = { id: 'GIFT', name: 'Grinder', notes: null, user: ME, mine: true, created_at: '2026-12-01T10:00:00Z' };
     const updateGift = jest.fn().mockResolvedValue(gift);
     render(<GuestListView list={{ ...guestList(), already_have: [entry], gifts: [{ ...gift, already_have_warning: { name: entry.name, token: 'token' } }] }} me={ME} client={{ ...fakeClient(), updateGift }} />);
