@@ -51,7 +51,7 @@ final class GuestRecording
 
         return ['recording' => [
             'id' => (string) $record->id,
-            'by' => $record->recorder?->name ?? 'Former guest',
+            'by' => $record->recorder->name ?? 'Former guest',
             'note' => $record->recording_note,
             'confirmed' => $record->confirmed_at !== null,
             'can_withdraw' => $record->recorded_by === $viewer->id && $record->confirmed_at === null,

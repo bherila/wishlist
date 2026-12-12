@@ -124,6 +124,21 @@ final class GuestRecordingTest extends TestCase
         $this->assertSame($f->guest->id, $f->plainItem->claims()->sole()->user_id);
     }
 
+    public function test_unrelated_guest_sees_the_giver_without_the_recording_history(): void
+    {
+        $f = $this->f;
+        ListMember::factory()->forUser($f->outsider)->guest()->create(['list_id' => $f->list->id]);
+        app(AddGift::class)->handle($f->otherGuest, $f->list, ['name' => 'New gift', ...$this->input()]);
+        app(ClaimItem::class)->handle($f->otherGuest, $f->plainItem, 1, $this->input());
+        $this->asGuest($f->outsider);
+        $this->getJson('/api/v1/lists/'.$f->list->id)->assertOk()
+            ->assertJsonPath('data.gifts.1.user.id', $f->guest->id)
+            ->assertJsonPath('data.items.2.claims.0.user.id', $f->guest->id)
+            ->assertJsonMissingPath('data.gifts.1.recording')
+            ->assertJsonMissingPath('data.items.2.claims.0.recording')
+            ->assertDontSee('Confirmed by text');
+    }
+
     public function test_edit_confirms_a_gift_and_delayed_notifications_skip_owners(): void
     {
         $f = $this->f;

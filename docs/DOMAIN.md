@@ -153,9 +153,10 @@ Each Action is a plain class with a `handle()` method. It validates its input, a
 | `items.create` / `update` / `delete` / `reorder` | `CreateItem` / `UpdateItem` / `DeleteItem` / `ReorderItems` | owner |
 | `already_have.create` / `update` / `delete` | `AddAlreadyHave` / `UpdateAlreadyHave` / `RemoveAlreadyHave`: something the owners already have. Every member sees it in `lists.get` (`already_have`); it cannot be claimed | owner |
 | `claims.claim` | `ClaimItem` (sets the caller's quantity; row-locked) | guest |
-| `claims.update` | `MarkClaimDone` (the caller's own claim: done or not; other guests see it) | guest |
+| `claims.claim_on_behalf` / `claims.withdraw` | `ClaimItem` / `ReleaseClaim` for another guest, with a private recording history | guest |
+| `claims.update` | `MarkClaimDone` confirms a recording or updates the giver’s progress. Other guests see completion. Reimbursement stays private to the giver. | guest |
 | `claims.release` | `ReleaseClaim` | guest |
-| `gifts.create` / `update` / `delete` | `AddGift` / `UpdateGift` / `RemoveGift`: something a guest got the owner that is not on the list. Every guest sees it in `lists.get` (`gifts`); only the giver changes it (`GiftAccess`) | guest |
+| `gifts.create` / `update` / `delete` | `AddGift` / `UpdateGift` / `RemoveGift`: something a guest got the owner that is not on the list. Every guest sees it in `lists.get` (`gifts`); the giver can edit or delete it, and a recorder can withdraw an unconfirmed gift | guest |
 | `gifts.matches.create` / `gifts.matches.dismiss` / `gifts.link` | `ProposeGiftMatch` (any guest or their agent: this item may be that gift) / `DismissGiftMatch` (the giver; the check never proposes it again) / `LinkGift` (the giver: the gift becomes their done claim on the item). Pending matches are in `lists.get` (`gift_matches`) | guest |
 | `messages.list` / `messages.post` | `ListMessages` / `PostMessage` (web, API and inbound mail) | member |
 | follow / mute | `SetItemMuted` | member |
@@ -207,7 +208,31 @@ owner's copy (which the job never sends) has list fields only. Owners get nothin
 sent-marker per (list, guest, channel) holding the date makes it idempotent per date: a rerun or a
 retry after a failure reminds nobody twice, and a moved date gets its own reminder.
 
+### Recording for another guest
+
+Use `members.list` to choose another joined guest on the same list. Pass their membership
+ID as `on_behalf_of` to `claims.claim_on_behalf` or `gifts.create`. The reservation counts
+immediately. A recorder cannot replace an existing claim. The optional `recording_note`
+and recorder’s name are visible to the recorder and giver. Other guests see the actual
+giver. Owners see neither the record nor the notice.
+
+The giver gets a review link through their enabled message channels. They can adopt the
+record with `confirm: true` on `claims.update` or `gifts.update`, correct it, or remove it.
+Until adoption, the recorder can use `claims.withdraw` with the claim’s `recording.id`
+or `gifts.delete` with the gift ID. Linking a recorded gift creates the giver’s done
+claim. Automated checks using the giver’s credentials wait for adoption.
+
 ### The duplicate check
+
+Guests see private, dismissible warnings for off-list gifts that match the owners’
+`already_have` entries. Normalized names match immediately. `CheckGiftAgainstOwned`
+uses the same model and mailbox fallback for less obvious matches. The token used for
+dismissal covers both descriptions so stale answers and dismissals expire on edits.
+
+An owner can use `items.move_to_already_have` to retire a wish and keep its name, link
+and up to 500 characters of notes. A self-purchased wish stays claimable. Its
+`amount_paid_cents` is per unit, and the guest claims to reimburse the owner and hand
+over the gift. These wishes are excluded from gift linking and automatic matching.
 
 `CreateItem`, and `UpdateItem` when the name, notes or link change, queue `CheckItemAgainstGifts`
 (one per item, a minute out, so a burst of edits is checked once). `DuplicateCheck` asks, per

@@ -242,7 +242,7 @@ export interface Gift {
   name: string;
   notes: string | null;
   user: Person;
-  /** The viewer recorded it. */
+  /** The viewer is the giver. */
   mine: boolean;
   created_at: IsoDateTime;
 }
