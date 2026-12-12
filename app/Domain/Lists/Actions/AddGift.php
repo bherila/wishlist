@@ -3,11 +3,13 @@
 namespace App\Domain\Lists\Actions;
 
 use App\Domain\Lists\DuplicateCheck\OwnedCheck;
+use App\Domain\Lists\GuestRecording;
 use App\Domain\Lists\ListEventType;
 use App\Domain\Lists\ListViewer;
 use App\Domain\Lists\Projections\GuestProjection;
 use App\Domain\Lists\Validation\GiftRules;
 use App\Domain\Lists\Validation\ListOpen;
+use App\Jobs\NotifyRecordedGuest;
 use App\Models\Gift;
 use App\Models\ListEvent;
 use App\Models\User;
@@ -31,14 +33,19 @@ final class AddGift
         ListOpen::ensure($list);
         $data = GiftRules::validate($input, false);
 
-        $gift = DB::transaction(function () use ($actor, $list, $data): Gift {
-            $gift = Gift::query()->create(['list_id' => $list->id, 'user_id' => $actor->id, 'name' => $data['name'] ?? '', 'notes' => $data['notes'] ?? null]);
+        $gift = DB::transaction(function () use ($actor, $list, $data, $input): Gift {
+            [$giver, $note] = array_key_exists('on_behalf_of', $input) ? GuestRecording::recipient($actor, $list, $input) : [$actor, null];
+            $gift = Gift::query()->create(['list_id' => $list->id, 'user_id' => $giver->id, 'recorded_by' => $actor->id === $giver->id ? null : $actor->id, 'recording_note' => $note, 'name' => $data['name'] ?? '', 'notes' => $data['notes'] ?? null]);
             ListEvent::record(ListEventType::GiftAdded, $list->id, $actor, data: ['gift_id' => $gift->id]);
 
             return $gift;
         });
 
-        OwnedCheck::queue($gift);
+        if ($gift->recorded_by !== null) {
+            NotifyRecordedGuest::dispatch(null, $gift->id)->afterCommit();
+        } else {
+            OwnedCheck::queue($gift);
+        }
 
         return GuestProjection::giftFor($viewer, $gift);
     }

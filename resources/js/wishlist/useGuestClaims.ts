@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import type { GuestItem, Person, Ulid } from '@/api/types';
+import type { GuestItem, Person, RecordingInput, Ulid } from '@/api/types';
 
 import { applyClaim, applyDone, applyRelease } from './projection';
 import { errorText } from './Sheet';
 
 export interface ClaimApi {
+  recordClaim?: (item: Ulid, input: RecordingInput & { quantity: number; done: boolean }) => Promise<GuestItem>;
+  confirmClaim?: (item: Ulid) => Promise<GuestItem>;
+  withdrawClaim?: (item: Ulid, recording: string) => Promise<GuestItem>;
   claim: (item: Ulid, quantity?: number) => Promise<GuestItem>;
   release: (item: Ulid) => Promise<GuestItem>;
   setReimbursed?: (item: Ulid, reimbursed: boolean) => Promise<GuestItem>;
@@ -114,5 +117,9 @@ export function useGuestClaims(initial: GuestItem[], me: Pick<Person, 'id' | 'na
 
   const dismiss = useCallback(() => setToast(null), []);
 
-  return { items, toast, error, busy, claim, release, setDone, reimburse, replace, setError, undo, dismiss, clearError: () => setError(null) };
+  function changeClaim(id: Ulid, call: () => Promise<GuestItem>) {
+    return run(id, (item) => item, call);
+  }
+
+  return { changeClaim, items, toast, error, busy, claim, release, setDone, reimburse, replace, setError, undo, dismiss, clearError: () => setError(null) };
 }

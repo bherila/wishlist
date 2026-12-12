@@ -32,8 +32,11 @@ export function ListPage({ listId, me }: ListPageProps) {
 
   const isOwner = list?.role === 'owner';
   useEffect(() => {
-    if (isOwner) api.listMembers(listId).then(setMembers, () => setMembers([]));
-  }, [isOwner, listId, inviteOpen]);
+    if (list?.id !== listId) return undefined;
+    let current = true;
+    api.listMembers(listId).then((data) => { if (current) setMembers(data); }, () => { if (current) setMembers([]); });
+    return () => { current = false; };
+  }, [list?.id, listId, inviteOpen]);
 
   // Details used before, refreshed each time the editor opens so a detail just saved is offered.
   useEffect(() => {
@@ -41,7 +44,20 @@ export function ListPage({ listId, me }: ListPageProps) {
   }, [isOwner, editorOpen]);
 
   const claimClient = useMemo(
-    () => ({ claim: api.claim, release: api.release, setClaimDone: api.setClaimDone, setReimbursed: api.setReimbursed, addGift: api.addGift, updateGift: api.updateGift, removeGift: api.removeGift, linkGift: api.linkGift, dismissMatch: api.dismissMatch }),
+    () => ({
+      recordClaim: api.recordClaim,
+      confirmClaim: api.confirmClaim,
+      withdrawClaim: api.withdrawClaim,
+      claim: api.claim,
+      release: api.release,
+      setClaimDone: api.setClaimDone,
+      setReimbursed: api.setReimbursed,
+      addGift: api.addGift,
+      updateGift: api.updateGift,
+      removeGift: api.removeGift,
+      linkGift: api.linkGift,
+      dismissMatch: api.dismissMatch,
+    }),
     [],
   );
   const alreadyHaveClient = useMemo(() => ({ addAlreadyHave: api.addAlreadyHave, removeAlreadyHave: api.removeAlreadyHave }), []);
@@ -61,7 +77,7 @@ export function ListPage({ listId, me }: ListPageProps) {
   if (!list) return <PageLoading />;
 
   if (list.role === 'guest') {
-    return <GuestListView list={list} me={me} client={claimClient} />;
+    return <GuestListView guests={members.filter((m) => m.role === 'guest' && m.status === 'joined' && m.user_id != null && String(m.user_id) !== String(me.id))} list={list} me={me} client={claimClient} />;
   }
 
   return (

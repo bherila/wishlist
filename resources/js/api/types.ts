@@ -151,7 +151,21 @@ export interface OwnerItem {
   question_count: number;
 }
 
+export interface GuestRecording {
+  id: string;
+  by: string;
+  note: string | null;
+  confirmed: boolean;
+  can_withdraw: boolean;
+}
+
+export interface RecordingInput {
+  on_behalf_of: number;
+  recording_note: string | null;
+}
+
 export interface Claim {
+  recording?: GuestRecording;
   user: Person;
   quantity: number;
   created_at: IsoDateTime;
@@ -222,6 +236,7 @@ export interface GiftMatch {
 
 /** Something a guest got the owner that is not on the list. Guests only. */
 export interface Gift {
+  recording?: GuestRecording;
   already_have_warning?: { name: string; token: string };
   id: Ulid;
   name: string;
@@ -268,7 +283,7 @@ export interface AiKeyInput {
   region?: string | null;
 }
 
-export interface GiftInput {
+export interface GiftInput extends Partial<RecordingInput> {
   name: string;
   notes?: string | null;
 }
@@ -354,6 +369,7 @@ export interface MessageInput {
 export type MemberStatus = 'joined' | 'invited' | 'pending_signup' | 'retrying';
 
 export interface Member {
+  user_id?: number | string | null;
   id: number | string;
   name: string | null;
   email: string;

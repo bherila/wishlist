@@ -42,6 +42,36 @@ describe('GuestListView claim flow', () => {
     expect(screen.queryByText('shop.example.test')).toBeNull();
   });
 
+  it('records an immediate claim for another guest and lets the recorder withdraw', async () => {
+    const item = guestItem();
+    const guest = { id: 34, name: 'Robin', role: 'guest' as const, email: '', invited_at: null, joined_at: null, status: 'joined' as const };
+    const recording = { id: '18', by: ME.name, note: 'By text', confirmed: false, can_withdraw: true };
+    const taken = { ...item, available: 0, claims: [{ recording, user: { id: 42, name: 'Robin' }, mine: false, quantity: 1, done: true, created_at: '2026-12-01T10:00:00Z' }] };
+    const recordClaim = jest.fn().mockResolvedValue(taken);
+    const withdrawClaim = jest.fn().mockResolvedValue(item);
+    render(<GuestListView guests={[guest]} list={guestList([item])} me={ME} client={{ ...fakeClient(), recordClaim, withdrawClaim }} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Claim for someone else' }));
+    fireEvent.change(screen.getByLabelText('Who is giving it?'), { target: { value: '34' } });
+    fireEvent.change(screen.getByLabelText(/Note for the giver/), { target: { value: 'By text' } });
+    fireEvent.click(screen.getByLabelText('Already bought'));
+    fireEvent.click(screen.getByRole('button', { name: 'Record claim' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Withdraw' }));
+    expect(recordClaim).toHaveBeenCalledWith(item.id, { quantity: 1, done: true, on_behalf_of: 34, recording_note: 'By text' });
+    expect(withdrawClaim).toHaveBeenCalledWith(item.id, '18');
+    expect(await screen.findByRole('button', { name: "I'll get this" })).toBeInTheDocument();
+  });
+
+  it('shows the giver a private note and a confirmation button on another gift', async () => {
+    const recording = { id: 'GIFT', by: 'Robin', note: 'By text', confirmed: false, can_withdraw: false };
+    const gift = { id: 'GIFT', name: 'Grinder', notes: null, user: ME, mine: true, created_at: '2026-12-01T10:00:00Z', recording };
+    const updateGift = jest.fn().mockResolvedValue({ ...gift, recording: { ...recording, confirmed: true } });
+    render(<GuestListView list={{ ...guestList(), gifts: [gift] }} me={ME} client={{ ...fakeClient(), updateGift }} />);
+    expect(screen.getByText('By text')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    expect(await screen.findByText('Confirmed')).toBeInTheDocument();
+    expect(updateGift).toHaveBeenCalledWith('GIFT', { confirm: true });
+  });
+
   it('claims, shows the undo toast, and undo puts it back', async () => {
     const client = fakeClient();
     render(<GuestListView list={guestList()} me={ME} client={client} />);

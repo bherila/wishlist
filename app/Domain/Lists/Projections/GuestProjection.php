@@ -3,6 +3,7 @@
 namespace App\Domain\Lists\Projections;
 
 use App\Domain\Lists\DuplicateCheck\OwnedCheck;
+use App\Domain\Lists\GuestRecording;
 use App\Domain\Lists\ListViewer;
 use App\Domain\Lists\MessageAudience;
 use App\Models\Claim;
@@ -44,7 +45,7 @@ final class GuestProjection extends OwnerProjection
     {
         $this->viewer->list->load('alreadyHave');
 
-        return Gift::query()->with('user')->where('list_id', $this->viewer->list->id)->orderBy('created_at')->orderBy('id')->get()
+        return Gift::query()->with(['user', 'recorder'])->where('list_id', $this->viewer->list->id)->orderBy('created_at')->orderBy('id')->get()
             ->map(fn (Gift $gift): array => self::giftFor($this->viewer, $gift))->values()->all();
     }
 
@@ -84,6 +85,7 @@ final class GuestProjection extends OwnerProjection
     public static function giftFor(ListViewer $viewer, Gift $gift): array
     {
         return [
+            ...GuestRecording::present($viewer->user, $gift),
             'id' => $gift->id,
             'name' => $gift->name,
             'notes' => $gift->notes,
@@ -179,6 +181,7 @@ final class GuestProjection extends OwnerProjection
             'my_claim_done' => $myClaim?->done_at !== null,
             'claims' => $claims->map(fn (Claim $claim): array => [
                 'user' => ['id' => $claim->user_id, 'name' => $claim->user->name],
+                ...GuestRecording::present($this->viewer->user, $claim),
                 'quantity' => $claim->quantity,
                 'mine' => $claim->user_id === $this->viewer->user->id,
                 'done' => $claim->done_at !== null,
@@ -192,7 +195,7 @@ final class GuestProjection extends OwnerProjection
     protected function eagerLoad(HasMany $query): HasMany
     {
         return $query->with([
-            'claims' => fn ($q) => $q->with('user')->orderBy('created_at')->orderBy('id'),
+            'claims' => fn ($q) => $q->with(['user', 'recorder'])->orderBy('created_at')->orderBy('id'),
             'followers' => fn ($q) => $q->where('user_id', $this->viewer->user->id),
         ]);
     }
@@ -205,7 +208,7 @@ final class GuestProjection extends OwnerProjection
             return $item->getRelation('claims');
         }
 
-        $claims = $item->claims()->with('user')->orderBy('created_at')->orderBy('id')->get();
+        $claims = $item->claims()->with(['user', 'recorder'])->orderBy('created_at')->orderBy('id')->get();
         $item->setRelation('claims', $claims);
 
         return $claims;

@@ -15,6 +15,10 @@ use Illuminate\Support\Carbon;
  * @property int $id
  * @property string $item_id
  * @property int $user_id
+ * @property int|null $recorded_by
+ * @property string|null $recording_note
+ * @property Carbon|null $confirmed_at
+ * @property-read User|null $recorder
  * @property bool $reimbursed
  * @property int $quantity
  * @property Carbon|null $done_at
@@ -29,17 +33,23 @@ class Claim extends Model
 
     public const UPDATED_AT = null;
 
-    protected $fillable = ['item_id', 'user_id', 'quantity', 'done_at'];
+    protected $fillable = ['recorded_by', 'recording_note', 'item_id', 'user_id', 'quantity', 'done_at'];
 
     protected function casts(): array
     {
-        return ['reimbursed' => 'boolean', 'quantity' => 'integer', 'done_at' => 'datetime'];
+        return ['confirmed_at' => 'datetime', 'reimbursed' => 'boolean', 'quantity' => 'integer', 'done_at' => 'datetime'];
     }
 
     /** @return BelongsTo<Item, $this> */
     public function item(): BelongsTo
     {
         return $this->belongsTo(Item::class)->withTrashed();
+    }
+
+    /** @return BelongsTo<User, $this> */
+    public function recorder(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'recorded_by');
     }
 
     /** @return BelongsTo<User, $this> */

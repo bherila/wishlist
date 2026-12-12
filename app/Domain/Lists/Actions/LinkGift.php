@@ -42,6 +42,12 @@ final class LinkGift
             $item = Item::query()->whereNull('amount_paid_cents')->lockForUpdate()->findOrFail($item->id);
             $held = (int) Claim::query()->where('item_id', $item->id)->where('user_id', $actor->id)->value('quantity');
             $this->claim->handle($actor, $item, max(1, $held));
+            if ($held === 0 && $gift->recorded_by !== null) {
+                Claim::query()->where('item_id', $item->id)->where('user_id', $actor->id)->update([
+                    'recorded_by' => $gift->recorded_by, 'recording_note' => $gift->recording_note,
+                    'created_at' => $gift->created_at, 'confirmed_at' => now(),
+                ]);
+            }
             $projection = $this->done->handle($actor, $item, true);
             if (Gift::query()->whereKey($gift->id)->delete() !== 1) {
                 throw (new ModelNotFoundException)->setModel(Gift::class, [$gift->id]);

@@ -34,6 +34,7 @@ import type {
   MessageThread,
   OwnerItem,
   OwnerList,
+  RecordingInput,
   Ulid,
 } from './types';
 
@@ -50,6 +51,8 @@ export const paths = {
   moveToAlreadyHave: (item: Ulid) => `${BASE}/items/${seg(item)}/move-to-already-have`,
   itemsReorder: (list: Ulid) => `${BASE}/lists/${seg(list)}/items/reorder`,
   detailSuggestions: () => `${BASE}/item-detail-suggestions`,
+  recordClaim: (item: Ulid) => `${BASE}/items/${seg(item)}/claim-on-behalf`,
+  withdrawClaim: (item: Ulid) => `${BASE}/items/${seg(item)}/withdraw-recording`,
   claim: (item: Ulid) => `${BASE}/items/${seg(item)}/claim`,
   gifts: (list: Ulid) => `${BASE}/lists/${seg(list)}/gifts`,
   alreadyHaveList: (list: Ulid) => `${BASE}/lists/${seg(list)}/already-have`,
@@ -117,6 +120,9 @@ export const api = {
   /** `items.reorder` */
   reorderItems: (list: Ulid, itemIds: Ulid[]) => post<null>(paths.itemsReorder(list), { item_ids: itemIds }),
 
+  recordClaim: (item: Ulid, input: RecordingInput & { quantity: number; done: boolean }) => post<GuestItem>(paths.recordClaim(item), input),
+  confirmClaim: (item: Ulid) => put<GuestItem>(paths.claim(item), { confirm: true }),
+  withdrawClaim: (item: Ulid, recording: string) => post<GuestItem>(paths.withdrawClaim(item), { recording }),
   /** `claims.claim` (guest only) */
   claim: (item: Ulid, quantity = 1) => post<GuestItem>(paths.claim(item), { quantity }),
   /** `claims.update` (guest only): mark the viewer's claim done, or not. */
@@ -136,7 +142,7 @@ export const api = {
   removeAlreadyHave: (entry: Ulid) => del<unknown>(paths.alreadyHave(entry)),
   /** `gifts.create` (guest only): something got for the owner that is not on the list. */
   addGift: (list: Ulid, input: GiftInput) => post<Gift>(paths.gifts(list), input),
-  updateGift: (gift: Ulid, input: Partial<GiftInput> & { dismiss_warning?: string }) => put<Gift>(paths.gift(gift), input),
+  updateGift: (gift: Ulid, input: Partial<Pick<GiftInput, 'name' | 'notes'>> & { dismiss_warning?: string; confirm?: boolean }) => put<Gift>(paths.gift(gift), input),
   /** `gifts.delete` (guest only, the giver). */
   removeGift: (gift: Ulid) => del<unknown>(paths.gift(gift)),
   /** `gifts.link` (the giver): the item is the gift they got; it becomes their done claim. */

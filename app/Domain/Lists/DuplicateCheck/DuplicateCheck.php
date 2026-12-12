@@ -129,6 +129,8 @@ final class DuplicateCheck
     {
         return Gift::query()
             ->where('list_id', $item->list_id)
+            // Do not spend another guest's personal AI budget until they adopt the gift.
+            ->where(fn ($query) => $query->whereNull('recorded_by')->orWhereNotNull('confirmed_at'))
             ->whereDoesntHave('matches', fn ($matches) => $matches->where('item_id', $item->id));
     }
 

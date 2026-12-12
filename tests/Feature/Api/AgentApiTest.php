@@ -40,7 +40,7 @@ final class AgentApiTest extends TestCase
     ];
 
     /** Guest-only operations: an owner is refused (403/422), never answered. */
-    private const array OWNER_REFUSED = ['claims.claim', 'claims.update', 'claims.release', 'gifts.create', 'gifts.update', 'gifts.delete', 'gifts.matches.create', 'gifts.matches.dismiss', 'gifts.link'];
+    private const array OWNER_REFUSED = ['claims.claim', 'claims.claim_on_behalf', 'claims.withdraw', 'claims.update', 'claims.release', 'gifts.create', 'gifts.update', 'gifts.delete', 'gifts.matches.create', 'gifts.matches.dismiss', 'gifts.link'];
 
     private const string PROTOCOL_VERSION = '2025-06-18';
 
@@ -58,7 +58,7 @@ final class AgentApiTest extends TestCase
             'lists.list', 'lists.get', 'lists.create', 'lists.update', 'lists.archive',
             'items.create', 'items.update', 'items.delete', 'items.move_to_already_have', 'items.reorder', 'items.suggest_details',
             'already_have.create', 'already_have.update', 'already_have.delete', 'items.follow', 'items.unfollow',
-            'claims.claim', 'claims.update', 'claims.release', 'gifts.create', 'gifts.update', 'gifts.delete', 'gifts.matches.create', 'gifts.matches.dismiss', 'gifts.link', 'messages.list', 'messages.post', 'members.list', 'members.invite', 'members.resend', 'members.update', 'members.remove',
+            'claims.claim', 'claims.claim_on_behalf', 'claims.withdraw', 'claims.update', 'claims.release', 'gifts.create', 'gifts.update', 'gifts.delete', 'gifts.matches.create', 'gifts.matches.dismiss', 'gifts.link', 'messages.list', 'messages.post', 'members.list', 'members.invite', 'members.resend', 'members.update', 'members.remove',
             'invites.suggest', 'ai_key.get', 'ai_key.update', 'ai_key.delete', 'notifications.preferences.get', 'notifications.preferences.update',
             'push.subscriptions.create', 'push.subscriptions.delete',
         ], $ids);
