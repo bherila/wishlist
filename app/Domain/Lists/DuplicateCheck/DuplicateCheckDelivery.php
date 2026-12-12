@@ -25,6 +25,18 @@ final class DuplicateCheckDelivery implements CompletionDelivery
             return true;
         }
         $metadata = $request->metadata ?? [];
+        if (isset($metadata['owned_gift_id'])) {
+            $result = $delivery->payload['result'] ?? null;
+            $calls = is_array($result) && is_array($result['tool_calls'] ?? null) ? $result['tool_calls'] : [];
+            foreach ($calls as $call) {
+                if (is_array($call) && ($call['name'] ?? null) === DuplicateCheckPrompt::TOOL) {
+                    OwnedCheck::apply($metadata, $call);
+                    break;
+                }
+            }
+
+            return true;
+        }
         $item = Item::query()->find((string) ($metadata['wishlist_item_id'] ?? ''));
         $giver = User::query()->find((int) ($metadata['wishlist_user_id'] ?? 0));
         $asked = array_values(array_filter((array) ($metadata['wishlist_gift_ids'] ?? []), is_string(...)));

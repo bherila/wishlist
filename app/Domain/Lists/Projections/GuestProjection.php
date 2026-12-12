@@ -2,6 +2,7 @@
 
 namespace App\Domain\Lists\Projections;
 
+use App\Domain\Lists\DuplicateCheck\OwnedCheck;
 use App\Domain\Lists\ListViewer;
 use App\Domain\Lists\MessageAudience;
 use App\Models\Claim;
@@ -41,6 +42,8 @@ final class GuestProjection extends OwnerProjection
      */
     private function gifts(): array
     {
+        $this->viewer->list->load('alreadyHave');
+
         return Gift::query()->with('user')->where('list_id', $this->viewer->list->id)->orderBy('created_at')->orderBy('id')->get()
             ->map(fn (Gift $gift): array => self::giftFor($this->viewer, $gift))->values()->all();
     }
@@ -85,6 +88,7 @@ final class GuestProjection extends OwnerProjection
             'name' => $gift->name,
             'notes' => $gift->notes,
             'user' => ['id' => $gift->user_id, 'name' => $gift->user->name],
+            ...($gift->user_id === $viewer->user->id ? OwnedCheck::warning($gift, $viewer->list) : []),
             'mine' => $gift->user_id === $viewer->user->id,
             'created_at' => $gift->created_at->toJSON(),
         ];

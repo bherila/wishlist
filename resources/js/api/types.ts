@@ -222,6 +222,7 @@ export interface GiftMatch {
 
 /** Something a guest got the owner that is not on the list. Guests only. */
 export interface Gift {
+  already_have_warning?: { name: string; token: string };
   id: Ulid;
   name: string;
   notes: string | null;

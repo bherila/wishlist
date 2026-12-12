@@ -15,6 +15,8 @@ use Illuminate\Support\Carbon;
  * @property string $id
  * @property string $list_id
  * @property int $user_id
+ * @property string|null $owned_match
+ * @property string|null $owned_dismissed
  * @property string $name
  * @property string|null $notes
  * @property Carbon $created_at

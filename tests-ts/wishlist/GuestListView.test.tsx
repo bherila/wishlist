@@ -129,6 +129,19 @@ describe('GuestListView claim flow', () => {
     expect(within(card('Ceramic pour-over coffee set')).getByText(/Got by Sam/)).toBeInTheDocument();
   });
 
+  it('warns about an owned gift before saving and lets its giver dismiss the saved warning', async () => {
+    const entry = { id: 'ENTRY', created_at: '2026-12-01T10:00:00Z', name: 'Coffee grinder', notes: null, url: null };
+    const gift = { id: 'GIFT', name: 'Grinder', notes: null, user: ME, mine: true, created_at: '2026-12-01T10:00:00Z' };
+    const updateGift = jest.fn().mockResolvedValue(gift);
+    render(<GuestListView list={{ ...guestList(), already_have: [entry], gifts: [{ ...gift, already_have_warning: { name: entry.name, token: 'token' } }] }} me={ME} client={{ ...fakeClient(), updateGift }} />);
+    const section = within(screen.getByRole('region', { name: 'Other gifts' }));
+    fireEvent.click(section.getByRole('button', { name: 'Dismiss' }));
+    await waitFor(() => expect(section.queryByRole('note')).toBeNull());
+    expect(updateGift).toHaveBeenCalledWith('GIFT', { dismiss_warning: 'token' });
+    fireEvent.change(section.getByRole('textbox'), { target: { value: 'coffee  GRINDER' } });
+    expect(section.getByRole('status')).toHaveTextContent('Coffee grinder');
+  });
+
   it('lists other gifts and adds one', async () => {
     const client = fakeClient();
     const theirs = { id: 'GIFT1', name: 'Wool scarf', notes: null, user: { id: 99, name: 'Sam' }, mine: false, created_at: '2026-12-01T10:00:00Z' };
