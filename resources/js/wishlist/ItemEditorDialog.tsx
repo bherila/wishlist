@@ -19,12 +19,13 @@ interface ItemEditorDialogProps {
   /** Null to add a new item. */
   item: OwnerItem | null;
   onSave: (input: ItemInput) => Promise<unknown>;
+  onMove?: (item: OwnerItem) => Promise<unknown>;
   onRemove?: (item: OwnerItem) => Promise<unknown>;
   /** Details the owner used before, offered again (items.suggest_details). */
   detailSuggestions?: DetailSuggestion[];
 }
 
-export function ItemEditorDialog({ open, onOpenChange, listTitle, item, onSave, onRemove, detailSuggestions }: ItemEditorDialogProps) {
+export function ItemEditorDialog({ open, onOpenChange, listTitle, item, onSave, onMove, onRemove, detailSuggestions }: ItemEditorDialogProps) {
   const [name, setName] = useState('');
   const [url, setUrl] = useState('');
   const [price, setPrice] = useState('');
@@ -36,7 +37,7 @@ export function ItemEditorDialog({ open, onOpenChange, listTitle, item, onSave, 
   const [quantity, setQuantity] = useState('1');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [confirmRemove, setConfirmRemove] = useState(false);
+  const [confirm, setConfirm] = useState<'move' | 'remove' | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -50,10 +51,29 @@ export function ItemEditorDialog({ open, onOpenChange, listTitle, item, onSave, 
     setSubstitutes(item?.substitutes ?? null);
     setQuantity(String(item?.quantity ?? 1));
     setError(null);
-    setConfirmRemove(false);
+    setConfirm(null);
   }, [open, item]);
 
-  async function submit(e: FormEvent) {
+  async function finish(action: () => Promise<unknown>) {
+    setSaving(true);
+    setError(null);
+    try {
+      await action();
+      onOpenChange(false);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function confirmAction(kind: 'move' | 'remove', action: (item: OwnerItem) => Promise<unknown>) {
+    if (!item) return;
+    if (confirm !== kind) return setConfirm(kind);
+    void finish(() => action(item));
+  }
+
+  function submit(e: FormEvent) {
     e.preventDefault();
     const cents = parsePriceToCents(price);
     const qty = Number.parseInt(quantity, 10);
@@ -65,9 +85,8 @@ export function ItemEditorDialog({ open, onOpenChange, listTitle, item, onSave, 
     if (typeof specs === 'string') return setError(specs);
     const options = optionsFromRows(optionRows);
     if (typeof options === 'string') return setError(options);
-    setSaving(true);
-    try {
-      await onSave({
+    void finish(() =>
+      onSave({
         name: name.trim(),
         url: url.trim() || null,
         price_estimate_cents: cents,
@@ -77,13 +96,8 @@ export function ItemEditorDialog({ open, onOpenChange, listTitle, item, onSave, 
         priority,
         substitutes,
         quantity: qty,
-      });
-      onOpenChange(false);
-    } catch (err) {
-      setError(errorText(err));
-    } finally {
-      setSaving(false);
-    }
+      }),
+    );
   }
 
   return (
@@ -145,24 +159,34 @@ export function ItemEditorDialog({ open, onOpenChange, listTitle, item, onSave, 
             {error}
           </p>
         ) : null}
-        <div className='flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between'>
-          {item && onRemove ? (
-            <Button
-              type='button'
-              variant={confirmRemove ? 'destructive' : 'ghost'}
-              className={cn('h-11', !confirmRemove && 'text-destructive hover:text-destructive')}
-              onClick={() => {
-                if (!confirmRemove) return setConfirmRemove(true);
-                void onRemove(item).then(() => onOpenChange(false), (err: unknown) => setError(errorText(err)));
-              }}
-            >
-              <Trash2 aria-hidden='true' />
-              {confirmRemove ? 'Yes, remove it' : 'Remove from list'}
-            </Button>
-          ) : (
-            <span />
-          )}
-          <div className='grid grid-cols-2 gap-2.5 sm:flex'>
+        {confirm === 'move' ? (
+          <p className='text-sm text-muted-foreground'>
+            Guests will see that you already have this and can no longer claim it. Only the saved name, link and first 500 characters of notes will move. Unsaved edits will be lost.
+          </p>
+        ) : null}
+        <div className='flex flex-col-reverse gap-3'>
+          {item ? (
+            <div className='flex flex-wrap justify-between gap-2'>
+              {onMove ? (
+                <Button type='button' variant='outline' className='h-11' disabled={saving} onClick={() => confirmAction('move', onMove)}>
+                  {confirm === 'move' ? 'Yes, move it' : 'Already have it'}
+                </Button>
+              ) : null}
+              {onRemove ? (
+                <Button
+                  type='button'
+                  variant={confirm === 'remove' ? 'destructive' : 'ghost'}
+                  className={cn('h-11', confirm !== 'remove' && 'text-destructive hover:text-destructive')}
+                  disabled={saving}
+                  onClick={() => confirmAction('remove', onRemove)}
+                >
+                  <Trash2 aria-hidden='true' />
+                  {confirm === 'remove' ? 'Yes, remove it' : 'Remove from list'}
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
+          <div className='grid grid-cols-2 gap-2.5 sm:flex sm:justify-end'>
             <Button type='button' variant='outline' className='h-11' onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
