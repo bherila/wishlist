@@ -56,6 +56,6 @@ class GiftMatch extends Model
      */
     public function scopePending(Builder $query): void
     {
-        $query->whereNull('dismissed_at')->whereHas('item');
+        $query->whereNull('dismissed_at')->whereHas('item', fn ($items) => $items->whereNull('amount_paid_cents'));
     }
 }

@@ -171,6 +171,7 @@ final class GuestProjection extends OwnerProjection
             'claimed_quantity' => $claimed,
             'available' => max(0, $item->quantity - $claimed),
             'my_claim_quantity' => $myClaim->quantity ?? 0,
+            'my_claim_reimbursed' => (bool) $myClaim?->reimbursed,
             'my_claim_done' => $myClaim?->done_at !== null,
             'claims' => $claims->map(fn (Claim $claim): array => [
                 'user' => ['id' => $claim->user_id, 'name' => $claim->user->name],

@@ -120,6 +120,7 @@ export const api = {
   /** `claims.claim` (guest only) */
   claim: (item: Ulid, quantity = 1) => post<GuestItem>(paths.claim(item), { quantity }),
   /** `claims.update` (guest only): mark the viewer's claim done, or not. */
+  setReimbursed: (item: Ulid, reimbursed: boolean) => put<GuestItem>(paths.claim(item), { reimbursed }),
   setClaimDone: (item: Ulid, done: boolean) => put<GuestItem>(paths.claim(item), { done }),
   /** `admin.settings.get` (provider administrators): the deployment's settings, never its secrets. */
   getAdminSettings: () => get<DeploymentSettings>(paths.adminSettings()),

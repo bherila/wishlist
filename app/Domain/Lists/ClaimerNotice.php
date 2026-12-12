@@ -32,6 +32,11 @@ final class ClaimerNotice
             ? sprintf('%s removed this item after you claimed it.', $editor->name)
             : sprintf('%s changed this item after you claimed it.', $editor->name);
         if ($change === ItemChangedAfterClaim::UPDATED) {
+            if ($item->amount_paid_cents !== null) {
+                $body .= ' The owner already bought this. Do not buy another. You can reimburse the owner and give it, or release your claim.';
+            } elseif ($item->wasChanged('amount_paid_cents')) {
+                $body .= ' The owner no longer lists this as already purchased. Check the item before buying.';
+            }
             // The owner lowered the quantity below what is claimed: say so, so the claimers
             // can sort out who puts theirs back. The owner never sees this lane.
             $claimed = (int) $item->claims()->sum('quantity');

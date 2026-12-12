@@ -29,7 +29,7 @@ final class ProposeGiftMatch
             'item' => ['required', 'string', 'max:26'],
             'reason' => ['sometimes', 'nullable', 'string', 'max:500'],
         ])->validate();
-        $item = Item::query()->where('list_id', $gift->list_id)->findOrFail((string) $data['item']);
+        $item = Item::query()->whereNull('amount_paid_cents')->where('list_id', $gift->list_id)->findOrFail((string) $data['item']);
 
         $match = DB::transaction(fn () => GiftMatches::propose($gift, $item, MatchSource::Guest, isset($data['reason']) ? (string) $data['reason'] : null, $actor));
 

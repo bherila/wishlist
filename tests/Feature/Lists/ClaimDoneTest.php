@@ -53,6 +53,36 @@ final class ClaimDoneTest extends TestCase
         $this->assertThrows(fn () => app(MarkClaimDone::class)->handle($this->f->guest, $this->f->plainItem, true), ValidationException::class);
     }
 
+    public function test_owner_purchase_keeps_claims_private_and_tracks_handoff_separately(): void
+    {
+        $item = $this->f->claimedItem;
+        $path = '/api/v1/items/'.$item->id;
+        Passport::actingAs($this->f->guest, ['claims:write']);
+        $this->withToken('test-token')->putJson($path.'/claim', ['reimbursed' => true])->assertUnprocessable();
+        $this->putJson($path.'/claim', ['done' => true])->assertOk();
+
+        Passport::actingAs($this->f->owner, ['lists:write']);
+        $this->putJson($path, ['self_purchased' => true])->assertUnprocessable();
+        $purchase = ['self_purchased' => true, 'amount_paid_cents' => 1205, 'purchase_notes' => 'In the hall'];
+        $this->postJson('/api/v1/lists/'.$item->list_id.'/items', ['name' => 'Mug', ...$purchase])
+            ->assertCreated()->assertJsonPath('data.self_purchased', true);
+        $this->putJson($path, $purchase)->assertOk()->assertJsonMissingPath('data.claims')
+            ->assertJsonMissingPath('data.my_claim_reimbursed')->assertJsonPath('data.amount_paid_cents', 1205);
+        $this->assertTrue($item->messages()->where('audience', 'guests')->where('body', 'like', '%Do not buy another%')->exists());
+
+        Passport::actingAs($this->f->guest, ['claims:write']);
+        $this->putJson($path.'/claim', ['reimbursed' => true])->assertOk()
+            ->assertJsonPath('data.my_claim_done', false)->assertJsonPath('data.my_claim_reimbursed', true)
+            ->assertJsonPath('data.purchase_notes', 'In the hall')->assertJsonPath('data.available', 0);
+        $this->putJson($path.'/claim', ['done' => true])->assertOk()
+            ->assertJsonPath('data.my_claim_done', true)->assertJsonPath('data.my_claim_reimbursed', true);
+
+        Passport::actingAs($this->f->owner, ['lists:write']);
+        $this->putJson($path, ['self_purchased' => false])->assertOk()
+            ->assertJsonPath('data.amount_paid_cents', null)->assertJsonPath('data.purchase_notes', null);
+        $this->assertFalse($item->claims()->sole()->reimbursed);
+    }
+
     public function test_claims_update_over_rest(): void
     {
         Passport::actingAs($this->f->guest, ['claims:write']);

@@ -39,6 +39,7 @@ final class LinkGift
             // claims: hold the gift's row, and refuse when another link already took it.
             $gift = Gift::query()->whereKey($gift->id)->lockForUpdate()->first()
                 ?? throw (new ModelNotFoundException)->setModel(Gift::class, [$gift->id]);
+            $item = Item::query()->whereNull('amount_paid_cents')->lockForUpdate()->findOrFail($item->id);
             $held = (int) Claim::query()->where('item_id', $item->id)->where('user_id', $actor->id)->value('quantity');
             $this->claim->handle($actor, $item, max(1, $held));
             $projection = $this->done->handle($actor, $item, true);

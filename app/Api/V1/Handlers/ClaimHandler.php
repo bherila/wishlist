@@ -27,11 +27,12 @@ final class ClaimHandler extends Handler
     public function update(Request $request, MarkClaimDone $action): JsonResponse
     {
         $done = $request->input('done');
-        if (! is_bool($done)) {
+        $reimbursed = $request->input('reimbursed');
+        if ((! is_bool($done) && ($done !== null || ! is_bool($reimbursed))) || ($reimbursed !== null && ! is_bool($reimbursed))) {
             throw ValidationException::withMessages(['done' => 'Say whether it is done: true or false.']);
         }
 
-        return $this->data($action->handle($this->actor($request), $this->item($request), $done));
+        return $this->data($action->handle($this->actor($request), $this->item($request), $done, $reimbursed));
     }
 
     public function release(Request $request, ReleaseClaim $action): JsonResponse

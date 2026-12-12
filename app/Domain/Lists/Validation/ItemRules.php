@@ -4,6 +4,7 @@ namespace App\Domain\Lists\Validation;
 
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 /** Validation for item fields, shared by CreateItem and UpdateItem. */
 final class ItemRules
@@ -74,6 +75,9 @@ final class ItemRules
             'name' => $required.'|string|max:200',
             'url' => 'sometimes|nullable|string|max:2048|url:http,https',
             'price_estimate_cents' => 'sometimes|nullable|integer|min:0|max:100000000',
+            'self_purchased' => 'sometimes|boolean',
+            'amount_paid_cents' => 'required_if:self_purchased,true,1|nullable|integer|min:0|max:100000000',
+            'purchase_notes' => 'sometimes|nullable|string|max:1000',
             'currency' => 'sometimes|string|size:3|alpha|uppercase',
             'notes' => 'sometimes|nullable|string|max:5000',
             'specs' => 'sometimes|nullable|list|max:'.self::MAX_SPECS,
@@ -99,6 +103,22 @@ final class ItemRules
             'options.*.name.required' => 'Give each option a name, like the model or shop.',
             'options.*.url.url' => 'Option links start with http:// or https://.',
         ])->validate();
+
+        // A non-null amount (including zero) is the single source of truth.
+        if (array_key_exists('self_purchased', $data)) {
+            if (! $data['self_purchased']) {
+                $data['amount_paid_cents'] = null;
+            } elseif (! isset($data['amount_paid_cents'])) {
+                throw ValidationException::withMessages(['amount_paid_cents' => 'Enter the amount paid per unit.']);
+            }
+            unset($data['self_purchased']);
+        }
+        if (array_key_exists('amount_paid_cents', $data) && $data['amount_paid_cents'] === null) {
+            $data['purchase_notes'] = null;
+        }
+        if (! $partial && ! isset($data['amount_paid_cents'])) {
+            unset($data['purchase_notes']);
+        }
 
         if (array_key_exists('specs', $data)) {
             // Keep only the known keys, in order; no details is stored as null.
