@@ -102,6 +102,9 @@ final class ThreadMessages
     /** e.g. "about $45". */
     private static function priceLabel(Item $item): ?string
     {
+        if ($item->amount_paid_cents !== null) {
+            return 'Already purchased by the owner for '.number_format($item->amount_paid_cents / 100, 2).' '.$item->currency.' each';
+        }
         if ($item->price_estimate_cents === null) {
             return null;
         }

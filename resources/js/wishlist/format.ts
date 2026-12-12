@@ -1,7 +1,12 @@
-import type { IsoDate, IsoDateTime, Person } from '@/api/types';
+import type { IsoDate, IsoDateTime, OwnerItem, Person } from '@/api/types';
+
+export function itemPrice(item: OwnerItem): string | null {
+  if (item.amount_paid_cents == null) return formatPrice(item.price_estimate_cents, item.currency);
+  return `${formatPrice(item.amount_paid_cents, item.currency, false, true)} paid per unit`;
+}
 
 /** "about $420"; `short` gives "~$420" for phone cards. */
-export function formatPrice(cents: number | null, currency = 'USD', short = false): string | null {
+export function formatPrice(cents: number | null, currency = 'USD', short = false, exact = false): string | null {
   if (cents === null) return null;
   let amount: string;
   try {
@@ -13,6 +18,7 @@ export function formatPrice(cents: number | null, currency = 'USD', short = fals
   } catch {
     amount = `${(cents / 100).toFixed(2)} ${currency}`;
   }
+  if (exact) return amount;
   return short ? `~${amount}` : `about ${amount}`;
 }
 

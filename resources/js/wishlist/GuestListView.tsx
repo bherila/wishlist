@@ -10,7 +10,7 @@ import { Avatar } from './Avatar';
 import {
   availabilityLabel,
   formatEventDate,
-  formatPrice,
+  itemPrice,
   linkDomain,
   messageLabel,
   ownerNames,
@@ -18,12 +18,12 @@ import {
   safeHref,
 } from './format';
 import { ItemBadges } from './ItemBadges';
-import { ItemOptionList } from './ItemOptions';
 import { ItemSpecList } from './ItemSpecs';
 import { LinkedAppCard } from './LinkedAppCard';
 import { OccasionBadge } from './occasions';
 import { type GiftApi, OtherGifts } from './OtherGifts';
 import { claimedUnits, claimStatus, type ItemFilter, type ItemSort, matchesFilter, sortItems } from './projection';
+import { PurchaseNotice } from './PurchaseNotice';
 import { errorText } from './Sheet';
 import { type ClaimApi, useGuestClaims } from './useGuestClaims';
 
@@ -34,7 +34,7 @@ interface GuestListViewProps {
 }
 
 export function GuestListView({ list, me, client }: GuestListViewProps) {
-  const { items, toast, error, busy, claim, release, setDone, replace, setError, undo, dismiss, clearError } = useGuestClaims(list.items, me, client);
+  const { items, toast, error, busy, claim, release, setDone, reimburse, replace, setError, undo, dismiss, clearError } = useGuestClaims(list.items, me, client);
   const [gifts, setGifts] = useState<OtherGift[]>(list.gifts);
   const [matches, setMatches] = useState<GiftMatch[]>(list.gift_matches);
   useEffect(() => setGifts(list.gifts), [list.gifts]);
@@ -163,6 +163,7 @@ export function GuestListView({ list, me, client }: GuestListViewProps) {
                 busy={busy.has(item.id)}
                 onClaim={() => void claim(item.id)}
                 onRelease={() => void release(item.id)}
+                onReimburse={() => void reimburse(item.id, !item.my_claim_reimbursed)}
                 onDone={(done) => void setDone(item.id, done)}
                 matches={matches.filter((m) => m.item_id === item.id)}
                 gifts={gifts}
@@ -189,7 +190,7 @@ export function GuestListView({ list, me, client }: GuestListViewProps) {
                       {m.name}
                       {m.my_claim_quantity > 1 ? <span className='text-muted-foreground'> × {m.my_claim_quantity}</span> : null}
                     </span>
-                    <span className='whitespace-nowrap text-muted-foreground'>{formatPrice(m.price_estimate_cents, m.currency)}</span>
+                    <span className='whitespace-nowrap text-muted-foreground'>{itemPrice(m)}</span>
                   </li>
                 ))}
               </ul>
@@ -215,7 +216,7 @@ export function GuestListView({ list, me, client }: GuestListViewProps) {
         >
           <Gift className='size-5 shrink-0 text-claimed-border' aria-hidden='true' />
           <span className='text-[15px]'>
-            You're getting “{toast.name}”.<span className='max-sm:hidden'> It's marked taken for everyone else.</span>
+            {items.find((i) => i.id === toast.itemId)?.self_purchased ? "You're giving" : "You're getting"} “{toast.name}”.<span className='max-sm:hidden'> It's marked taken for everyone else.</span>
           </span>
           <button
             type='button'
@@ -239,6 +240,7 @@ interface GuestItemCardProps {
   busy: boolean;
   onClaim: () => void;
   onRelease: () => void;
+  onReimburse: () => void;
   onDone: (done: boolean) => void;
   matches: GiftMatch[];
   gifts: OtherGift[];
@@ -246,11 +248,11 @@ interface GuestItemCardProps {
   onDismissMatch: (match: GiftMatch) => void;
 }
 
-function GuestItemCard({ item, busy, onClaim, onRelease, onDone, matches, gifts, onLink, onDismissMatch }: GuestItemCardProps) {
+function GuestItemCard({ item, busy, onClaim, onRelease, onDone, onReimburse, matches, gifts, onLink, onDismissMatch }: GuestItemCardProps) {
   const status = claimStatus(item);
-  const href = safeHref(item.url);
+  const href = item.self_purchased ? null : safeHref(item.url);
   const domain = linkDomain(item.url);
-  const price = formatPrice(item.price_estimate_cents, item.currency);
+  const price = itemPrice(item);
   const others = item.claims.filter((c) => !c.mine);
   const multi = item.quantity > 1;
   const claimed = claimedUnits(item);
@@ -269,7 +271,7 @@ function GuestItemCard({ item, busy, onClaim, onRelease, onDone, matches, gifts,
           <ItemBadges item={item} className='self-center' />
         </div>
         <ItemSpecList specs={item.specs ?? []} />
-        <ItemOptionList options={item.options ?? []} currency={item.currency} />
+        <PurchaseNotice item={item} />
         {item.notes ? <p className='m-0 text-[15px] leading-relaxed text-foreground/80'>{item.notes}</p> : null}
 
         {multi ? (
@@ -342,7 +344,7 @@ function GuestItemCard({ item, busy, onClaim, onRelease, onDone, matches, gifts,
           <>
             <span className='inline-flex items-center justify-center gap-1.5 self-start rounded-full bg-claimed px-3 py-2 text-sm font-semibold text-claimed-foreground sm:self-end'>
               <Check className='size-4' aria-hidden='true' />
-              {item.my_claim_done
+              {item.self_purchased ? (item.my_claim_done ? 'Handed over' : "You're giving this") : item.my_claim_done
                 ? item.my_claim_quantity > 1
                   ? `You got ${item.my_claim_quantity}`
                   : 'You got this'
@@ -351,6 +353,11 @@ function GuestItemCard({ item, busy, onClaim, onRelease, onDone, matches, gifts,
                   : "You're getting this"}
             </span>
             <div className='grid grid-cols-2 gap-2 sm:flex sm:flex-col sm:items-stretch'>
+              {item.self_purchased ? (
+                <Button variant='outline' disabled={busy} aria-pressed={!!item.my_claim_reimbursed} onClick={onReimburse}>
+                  {item.my_claim_reimbursed ? 'Undo reimbursement' : 'Mark reimbursed'}
+                </Button>
+              ) : null}
               <Button
                 variant={item.my_claim_done ? 'outline' : 'default'}
                 className='h-11 text-sm font-semibold'
@@ -359,7 +366,7 @@ function GuestItemCard({ item, busy, onClaim, onRelease, onDone, matches, gifts,
                 onClick={() => onDone(!item.my_claim_done)}
               >
                 <PackageCheck aria-hidden='true' />
-                {item.my_claim_done ? 'Not done yet' : 'Mark as done'}
+                {item.my_claim_done ? 'Not done yet' : item.self_purchased ? 'Mark handed over' : 'Mark as done'}
               </Button>
               <Button variant='outline' className='h-11 text-sm font-semibold' disabled={busy} onClick={onRelease}>
                 <Undo2 aria-hidden='true' />
@@ -367,7 +374,7 @@ function GuestItemCard({ item, busy, onClaim, onRelease, onDone, matches, gifts,
               </Button>
             </div>
             <span className='text-[13px] text-muted-foreground sm:text-right'>
-              {item.my_claim_done ? 'Everyone else sees you have it' : 'Mark it done once you have bought it'}
+              {item.self_purchased ? 'Reimburse the owner outside the app.' : item.my_claim_done ? 'Everyone else sees you have it' : 'Mark it done once you have bought it'}
             </span>
           </>
         ) : null}
@@ -376,7 +383,7 @@ function GuestItemCard({ item, busy, onClaim, onRelease, onDone, matches, gifts,
           <>
             <Button className='h-12 text-[15px] font-semibold sm:h-11' disabled={busy} onClick={onClaim}>
               <Gift aria-hidden='true' />
-              {multi && claimed > 0 ? "I'll get one" : "I'll get this"}
+              {item.self_purchased ? 'Claim to give' : multi && claimed > 0 ? "I'll get one" : "I'll get this"}
             </Button>
           </>
         ) : null}

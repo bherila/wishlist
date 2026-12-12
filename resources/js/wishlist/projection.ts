@@ -11,6 +11,9 @@ export function toOwnerItem(item: OwnerItem): OwnerItem {
     list_id: item.list_id,
     name: item.name,
     url: item.url,
+    self_purchased: item.self_purchased ?? false,
+    amount_paid_cents: item.amount_paid_cents ?? null,
+    purchase_notes: item.purchase_notes ?? null,
     price_estimate_cents: item.price_estimate_cents,
     currency: item.currency,
     notes: item.notes,
@@ -77,7 +80,7 @@ const RANK = { high: 0, normal: 1, low: 2 } as const;
 export function sortItems<T extends OwnerItem>(items: T[], sort: ItemSort): T[] {
   if (sort === 'list') return items;
   const key = (item: T): number =>
-    sort === 'priority' ? RANK[item.priority ?? 'normal'] : (item.price_estimate_cents ?? Number.POSITIVE_INFINITY);
+    sort === 'priority' ? RANK[item.priority ?? 'normal'] : (item.amount_paid_cents ?? item.price_estimate_cents ?? Number.POSITIVE_INFINITY);
   return items
     .map((item, index) => ({ item, index }))
     .sort((a, b) => key(a.item) - key(b.item) || a.index - b.index)
@@ -115,6 +118,7 @@ export function applyRelease(item: GuestItem): GuestItem {
     available: Math.min(item.quantity, item.available + item.my_claim_quantity),
     my_claim_quantity: 0,
     my_claim_done: false,
+    my_claim_reimbursed: false,
   };
 }
 

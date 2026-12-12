@@ -5,13 +5,13 @@ import { Button } from '@/components/ui/button';
 
 import { type AlreadyHaveApi, OwnerAlreadyHave } from './AlreadyHave';
 import { Avatar } from './Avatar';
-import { formatEventDate, formatPrice, linkDomain, plural, safeHref } from './format';
+import { formatEventDate, itemPrice, linkDomain, plural, safeHref } from './format';
 import { ItemBadges } from './ItemBadges';
-import { ItemOptionList } from './ItemOptions';
 import { ItemSpecList } from './ItemSpecs';
 import { LinkedAppCard } from './LinkedAppCard';
 import { OccasionBadge } from './occasions';
 import { toOwnerList } from './projection';
+import { PurchaseNotice } from './PurchaseNotice';
 
 interface OwnerListViewProps {
   list: OwnerList;
@@ -137,8 +137,8 @@ interface OwnerItemCardProps {
 }
 
 function OwnerItemCard({ item, onEdit }: OwnerItemCardProps) {
-  const href = safeHref(item.url);
-  const price = formatPrice(item.price_estimate_cents, item.currency);
+  const href = item.self_purchased ? null : safeHref(item.url);
+  const price = itemPrice(item);
   return (
     <li className='flex items-start gap-3 rounded-2xl border bg-card p-4 text-foreground sm:gap-5 sm:px-5.5 sm:py-5'>
       <div className='flex min-w-0 flex-1 flex-col gap-2'>
@@ -153,7 +153,7 @@ function OwnerItemCard({ item, onEdit }: OwnerItemCardProps) {
           <ItemBadges item={item} className='self-center' />
         </div>
         <ItemSpecList specs={item.specs ?? []} />
-        <ItemOptionList options={item.options ?? []} currency={item.currency} />
+        <PurchaseNotice item={item} />
         {item.notes ? <p className='m-0 text-[15px] leading-relaxed text-foreground/80'>{item.notes}</p> : null}
         <div className='flex flex-wrap items-center gap-x-4'>
           {href ? (

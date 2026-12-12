@@ -129,6 +129,9 @@ export interface DetailSuggestion {
 }
 
 export interface OwnerItem {
+  self_purchased?: boolean;
+  amount_paid_cents?: number | null;
+  purchase_notes?: string | null;
   id: Ulid;
   list_id: Ulid;
   name: string;
@@ -166,6 +169,7 @@ export interface GuestItem extends OwnerItem {
   my_claim_quantity: number;
   /** The viewer marked their claim done. */
   my_claim_done: boolean;
+  my_claim_reimbursed?: boolean;
   /** All messages in both audiences. */
   message_count: number;
 }
@@ -283,6 +287,9 @@ export interface ListInput {
 // ---------------------------------------------------------------------------
 
 export interface ItemInput {
+  self_purchased?: boolean;
+  amount_paid_cents?: number | null;
+  purchase_notes?: string | null;
   name: string;
   url?: string | null;
   price_estimate_cents?: number | null;

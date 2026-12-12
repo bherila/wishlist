@@ -33,12 +33,25 @@ final class UpdateItem
 
         $fields = [];
         $changed = DB::transaction(function () use ($actor, $item, $data, &$fields): ?ItemChangedAfterClaim {
+            Item::query()->whereKey($item->id)->lockForUpdate()->firstOrFail();
+            $item->refresh();
+            $wasPurchased = $item->amount_paid_cents !== null;
             $item->fill($data);
+            if ($item->amount_paid_cents === null) {
+                $item->purchase_notes = null;
+            }
             if (! $item->isDirty()) {
                 return null;
             }
             $fields = array_keys($item->getDirty());
             $item->save();
+            if ($wasPurchased !== ($item->amount_paid_cents !== null)) {
+                // Buying and handing over are different milestones. Keep the reservations.
+                $item->claims()->update(['done_at' => null, 'reimbursed' => false]);
+                $item->unsetRelation('claims');
+            } elseif ($wasPurchased && $item->wasChanged(['amount_paid_cents', 'currency'])) {
+                $item->claims()->update(['reimbursed' => false]);
+            }
             ListEvent::record(ListEventType::ItemEdited, $item->list_id, $actor, $item->id, data: ['fields' => $fields]);
 
             return ClaimerNotice::post($item, $actor, ItemChangedAfterClaim::UPDATED);
@@ -47,7 +60,7 @@ final class UpdateItem
         if ($changed !== null) {
             ClaimerNotice::dispatch($changed);
         }
-        if (array_intersect($fields, ['name', 'notes', 'url', 'options']) !== []) {
+        if (array_intersect($fields, ['name', 'notes', 'url', 'options', 'amount_paid_cents']) !== []) {
             DuplicateCheck::queue($item);
         }
 

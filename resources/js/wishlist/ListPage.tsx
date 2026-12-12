@@ -41,7 +41,7 @@ export function ListPage({ listId, me }: ListPageProps) {
   }, [isOwner, editorOpen]);
 
   const claimClient = useMemo(
-    () => ({ claim: api.claim, release: api.release, setClaimDone: api.setClaimDone, addGift: api.addGift, removeGift: api.removeGift, linkGift: api.linkGift, dismissMatch: api.dismissMatch }),
+    () => ({ claim: api.claim, release: api.release, setClaimDone: api.setClaimDone, setReimbursed: api.setReimbursed, addGift: api.addGift, removeGift: api.removeGift, linkGift: api.linkGift, dismissMatch: api.dismissMatch }),
     [],
   );
   const alreadyHaveClient = useMemo(() => ({ addAlreadyHave: api.addAlreadyHave, removeAlreadyHave: api.removeAlreadyHave }), []);

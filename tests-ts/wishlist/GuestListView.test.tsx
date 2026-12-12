@@ -32,6 +32,16 @@ function card(name: string): HTMLElement {
 }
 
 describe('GuestListView claim flow', () => {
+  it('offers a handoff instead of a shopping link for an owner purchase', () => {
+    const item = guestItem({ self_purchased: true, amount_paid_cents: 1250, purchase_notes: 'In the hall', url: 'https://shop.example.test' });
+    render(<GuestListView list={guestList([item])} me={ME} client={fakeClient()} />);
+    expect(screen.getByText('Already bought by the owner')).toBeInTheDocument();
+    expect(screen.getByText('In the hall')).toBeInTheDocument();
+    expect(screen.getByText('$12.50 paid per unit')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Claim to give' })).toBeInTheDocument();
+    expect(screen.queryByText('shop.example.test')).toBeNull();
+  });
+
   it('claims, shows the undo toast, and undo puts it back', async () => {
     const client = fakeClient();
     render(<GuestListView list={guestList()} me={ME} client={client} />);

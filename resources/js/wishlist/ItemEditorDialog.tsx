@@ -28,6 +28,9 @@ interface ItemEditorDialogProps {
 export function ItemEditorDialog({ open, onOpenChange, listTitle, item, onSave, onMove, onRemove, detailSuggestions }: ItemEditorDialogProps) {
   const [name, setName] = useState('');
   const [url, setUrl] = useState('');
+  const [purchased, setPurchased] = useState(false);
+  const [paid, setPaid] = useState('');
+  const [handoff, setHandoff] = useState('');
   const [price, setPrice] = useState('');
   const [notes, setNotes] = useState('');
   const [specRows, setSpecRows] = useState<SpecRow[]>([]);
@@ -43,6 +46,9 @@ export function ItemEditorDialog({ open, onOpenChange, listTitle, item, onSave, 
     if (!open) return;
     setName(item?.name ?? '');
     setUrl(item?.url ?? '');
+    setPurchased(item?.self_purchased ?? false);
+    setPaid(item?.amount_paid_cents != null ? String(item.amount_paid_cents / 100) : '');
+    setHandoff(item?.purchase_notes ?? '');
     setPrice(item?.price_estimate_cents != null ? String(item.price_estimate_cents / 100) : '');
     setNotes(item?.notes ?? '');
     setSpecRows(toSpecRows(item?.specs));
@@ -75,7 +81,9 @@ export function ItemEditorDialog({ open, onOpenChange, listTitle, item, onSave, 
 
   function submit(e: FormEvent) {
     e.preventDefault();
-    const cents = parsePriceToCents(price);
+    const amount = purchased ? parsePriceToCents(paid) : null;
+    if (purchased && amount == null) return setError('Enter the amount paid per unit.');
+    const cents = purchased ? item?.price_estimate_cents ?? null : parsePriceToCents(price);
     const qty = Number.parseInt(quantity, 10);
     if (name.trim() === '') return setError('Give it a name.');
     if (cents === undefined) return setError('Enter the price as a number, like 420 or 19.99.');
@@ -90,6 +98,9 @@ export function ItemEditorDialog({ open, onOpenChange, listTitle, item, onSave, 
         name: name.trim(),
         url: url.trim() || null,
         price_estimate_cents: cents,
+        self_purchased: purchased,
+        amount_paid_cents: amount ?? null,
+        purchase_notes: purchased ? handoff.trim() || null : null,
         notes: notes.trim() || null,
         specs,
         options,
@@ -133,13 +144,22 @@ export function ItemEditorDialog({ open, onOpenChange, listTitle, item, onSave, 
           ]}
         />
 
+        <label className='flex items-center gap-2 text-sm font-semibold'>
+          <input type='checkbox' checked={purchased} onChange={(e) => setPurchased(e.target.checked)} />
+          I already bought this and someone can give it to me
+        </label>
+        {purchased ? (
+          <Field id='ie-handoff' label='Purchase and handoff notes' optional hint='Everyone on the list can see these details.'>
+            <textarea id='ie-handoff' className={textareaClass} rows={2} maxLength={1000} value={handoff} onChange={(e) => setHandoff(e.target.value)} />
+          </Field>
+        ) : null}
         <div className='grid grid-cols-[1fr_7rem] gap-4'>
-          <Field id='ie-price' label='Estimated price' optional>
+          <Field id='ie-price' label={purchased ? 'Amount paid per unit' : 'Estimated price'} optional={!purchased}>
             <div className='relative'>
               <span aria-hidden='true' className='pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted-foreground'>
-                $
+                {item?.currency && item.currency !== 'USD' ? item.currency : '$'}
               </span>
-              <Input id='ie-price' className={`${fieldClass} pl-7`} inputMode='decimal' value={price} onChange={(e) => setPrice(e.target.value)} />
+              <Input id='ie-price' className={cn(fieldClass, item?.currency && item.currency !== 'USD' ? 'pl-14' : 'pl-7')} inputMode='decimal' value={purchased ? paid : price} onChange={(e) => (purchased ? setPaid : setPrice)(e.target.value)} />
             </div>
           </Field>
           <Field id='ie-qty' label='How many'>

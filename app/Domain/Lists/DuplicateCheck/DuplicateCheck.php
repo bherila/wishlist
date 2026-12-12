@@ -50,7 +50,7 @@ final class DuplicateCheck
     /** After an owner adds or edits an item. A burst of edits is checked once. */
     public static function queue(Item $item): void
     {
-        if (! (bool) config('duplicate_check.enabled', false)) {
+        if ($item->amount_paid_cents !== null || ! (bool) config('duplicate_check.enabled', false)) {
             return;
         }
         CheckItemAgainstGifts::dispatch($item->id)
@@ -61,7 +61,7 @@ final class DuplicateCheck
     public function run(Item $item): void
     {
         $list = $item->list;
-        if ($list->isArchived()) {
+        if ($item->amount_paid_cents !== null || $list->isArchived()) {
             return;
         }
         $givers = User::query()->whereIn('id', $this->openGifts($item)->select('user_id'))->orderBy('id')->get();
@@ -104,7 +104,7 @@ final class DuplicateCheck
      */
     public function apply(Item $item, User $giver, array $matches): int
     {
-        if ($matches === [] || ! ListViewer::for($giver, $item->list)->isGuest()) {
+        if ($item->amount_paid_cents !== null || $matches === [] || ! ListViewer::for($giver, $item->list)->isGuest()) {
             return 0;
         }
         $gifts = Gift::query()->where('list_id', $item->list_id)->where('user_id', $giver->id)->whereKey(array_keys($matches))->get();

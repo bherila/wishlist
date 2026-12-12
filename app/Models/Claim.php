@@ -15,6 +15,7 @@ use Illuminate\Support\Carbon;
  * @property int $id
  * @property string $item_id
  * @property int $user_id
+ * @property bool $reimbursed
  * @property int $quantity
  * @property Carbon|null $done_at
  * @property Carbon $created_at
@@ -32,7 +33,7 @@ class Claim extends Model
 
     protected function casts(): array
     {
-        return ['quantity' => 'integer', 'done_at' => 'datetime'];
+        return ['reimbursed' => 'boolean', 'quantity' => 'integer', 'done_at' => 'datetime'];
     }
 
     /** @return BelongsTo<Item, $this> */

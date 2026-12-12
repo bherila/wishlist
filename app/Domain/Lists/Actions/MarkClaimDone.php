@@ -21,16 +21,24 @@ use Illuminate\Validation\ValidationException;
 final class MarkClaimDone
 {
     /** @return array<string, mixed> */
-    public function handle(User $actor, Item $item, bool $done): array
+    public function handle(User $actor, Item $item, ?bool $done, ?bool $reimbursed = null): array
     {
         $viewer = ListViewer::forItem($actor, $item)->mustBeGuest();
 
-        DB::transaction(function () use ($actor, $item, $done): void {
+        DB::transaction(function () use ($actor, $item, $done, $reimbursed): void {
+            $locked = Item::query()->lockForUpdate()->findOrFail($item->id);
             $claim = Claim::query()->where('item_id', $item->id)->where('user_id', $actor->id)->lockForUpdate()->first();
             if ($claim === null) {
                 throw ValidationException::withMessages(['done' => 'Claim it first, then mark it done.']);
             }
-            if (($claim->done_at !== null) === $done) {
+            if ($reimbursed !== null) {
+                if ($locked->amount_paid_cents === null) {
+                    throw ValidationException::withMessages(['reimbursed' => 'Only owner purchases can be reimbursed.']);
+                }
+                $claim->reimbursed = $reimbursed;
+                $claim->save();
+            }
+            if ($done === null || ($claim->done_at !== null) === $done) {
                 return;
             }
             $claim->done_at = $done ? now() : null;

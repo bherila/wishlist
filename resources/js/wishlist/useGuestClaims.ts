@@ -8,6 +8,7 @@ import { errorText } from './Sheet';
 export interface ClaimApi {
   claim: (item: Ulid, quantity?: number) => Promise<GuestItem>;
   release: (item: Ulid) => Promise<GuestItem>;
+  setReimbursed?: (item: Ulid, reimbursed: boolean) => Promise<GuestItem>;
   setClaimDone: (item: Ulid, done: boolean) => Promise<GuestItem>;
 }
 
@@ -98,6 +99,12 @@ export function useGuestClaims(initial: GuestItem[], me: Pick<Person, 'id' | 'na
     [client, run],
   );
 
+  function reimburse(id: Ulid, value: boolean) {
+    const save = client.setReimbursed;
+    if (save) return run(id, (i) => ({ ...i, my_claim_reimbursed: value }), () => save(id, value));
+    return undefined;
+  }
+
   const undo = useCallback(async () => {
     if (!toast) return false;
     const { itemId } = toast;
@@ -107,5 +114,5 @@ export function useGuestClaims(initial: GuestItem[], me: Pick<Person, 'id' | 'na
 
   const dismiss = useCallback(() => setToast(null), []);
 
-  return { items, toast, error, busy, claim, release, setDone, replace, setError, undo, dismiss, clearError: () => setError(null) };
+  return { items, toast, error, busy, claim, release, setDone, reimburse, replace, setError, undo, dismiss, clearError: () => setError(null) };
 }
