@@ -2,6 +2,7 @@
 
 namespace App\Domain\Lists\Actions;
 
+use App\Domain\Lists\DuplicateCheck\OwnedCheck;
 use App\Domain\Lists\ListEventType;
 use App\Domain\Lists\ListViewer;
 use App\Domain\Lists\Projections\GuestProjection;
@@ -36,6 +37,8 @@ final class AddGift
 
             return $gift;
         });
+
+        OwnedCheck::queue($gift);
 
         return GuestProjection::giftFor($viewer, $gift);
     }

@@ -13,7 +13,7 @@ use Illuminate\Support\Facades\Http;
 final class FakeModel
 {
     /**
-     * @param  list<array{gift_id: string, reason: string}>  $matches
+     * @param  list<array{gift_id: string, reason: string}|array{entry_id: string}>  $matches
      */
     public static function answers(array $matches, bool $deploymentKey = true, int $status = 200): void
     {

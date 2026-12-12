@@ -267,7 +267,7 @@ final class Operations
                 Schema::object(['list' => $listId, ...$giftFields], ['list', 'name']), self::data(self::giftSchema()), [201]),
             self::op('gifts.update', 'Edit another gift', 'Change a gift you recorded.',
                 Effect::LocalWrite, new Requirement(['claims:write']), 'PUT', '/gifts/{gift}', [GiftHandler::class, 'update'],
-                Schema::object(['gift' => $giftId, ...$giftFields], ['gift']), self::data(self::giftSchema()), idempotent: true),
+                Schema::object(['gift' => $giftId, ...$giftFields, 'dismiss_warning' => Schema::string(64, 'Dismiss your current already_have_warning by token.')], ['gift']), self::data(self::giftSchema()), idempotent: true),
             self::op('gifts.delete', 'Remove another gift', 'Remove a gift you recorded.',
                 Effect::Destructive, new Requirement(['claims:write']), 'DELETE', '/gifts/{gift}', [GiftHandler::class, 'destroy'],
                 Schema::object(['gift' => $giftId], ['gift']), self::data(Schema::object(['id' => $giftId, 'removed' => Schema::boolean()], ['id', 'removed'])), idempotent: true),
@@ -552,6 +552,7 @@ final class Operations
             'name' => Schema::string(200),
             'notes' => Schema::string(1000, nullable: true),
             'user' => self::personSchema(),
+            'already_have_warning' => Schema::object(['name' => Schema::string(200), 'token' => Schema::string(64)], ['name', 'token']),
             'mine' => Schema::boolean('You recorded it.'),
             'created_at' => Schema::dateTime(),
         ], ['id', 'name', 'notes', 'user', 'mine', 'created_at']);

@@ -3,9 +3,11 @@
 namespace Tests\Feature\Lists;
 
 use App\Api\V1\Scopes;
+use App\Domain\Lists\Actions\AddGift;
 use App\Domain\Lists\Actions\CreateItem;
 use App\Domain\Lists\Actions\DismissGiftMatch;
 use App\Domain\Lists\Actions\RemoveMember;
+use App\Domain\Lists\Actions\UpdateGift;
 use App\Domain\Lists\Actions\UpdateItem;
 use App\Domain\Lists\DuplicateCheck\AiSpendLedger;
 use App\Domain\Lists\DuplicateCheck\DuplicateCheck;
@@ -42,6 +44,55 @@ final class DuplicateCheckTest extends TestCase
     {
         parent::setUp();
         $this->f = CensusFixture::seed();
+    }
+
+    public function test_owned_warning_is_private_immediate_and_dismissible(): void
+    {
+        FakeModel::answers([]);
+        $data = app(AddGift::class)->handle($this->f->guest, $this->f->list, ['name' => '  CENSUS  stand mixer ']);
+        $this->assertSame([], FakeModel::requests());
+        $this->assertSame('Census stand mixer', $data['already_have_warning']['name']);
+        $other = Projections::for(ListViewer::for($this->f->otherGuest, $this->f->list))->list();
+        $this->assertSame([], array_column($other['gifts'], 'already_have_warning'));
+        $this->assertArrayNotHasKey('gifts', Projections::for(ListViewer::for($this->f->owner, $this->f->list))->list());
+
+        Passport::actingAs($this->f->guest, ['claims:write']);
+        $this->withToken('test-token')->putJson('/api/v1/gifts/'.$data['id'], ['dismiss_warning' => $data['already_have_warning']['token']])
+            ->assertOk()->assertJsonMissingPath('data.already_have_warning');
+        $list = Projections::for(ListViewer::for($this->f->guest, $this->f->list))->list();
+        $this->assertSame([], array_column($list['gifts'], 'already_have_warning'));
+    }
+
+    public function test_model_checks_edited_gift_and_warning_expires_on_entry_change(): void
+    {
+        FakeModel::answers([['entry_id' => $this->f->alreadyHave->id]]);
+        app(UpdateGift::class)->handle($this->f->guest, $this->f->gift, ['name' => 'Kitchen mixer']);
+        $this->assertCount(1, FakeModel::requests());
+        $this->assertStringContainsString('Kitchen mixer', FakeModel::requests()[0]->body());
+        $this->assertStringNotContainsString(CensusFixture::CANARY_ITEM, FakeModel::requests()[0]->body());
+        $view = Projections::for(ListViewer::for($this->f->guest, $this->f->list));
+        $this->assertSame('Census stand mixer', $view->list()['gifts'][0]['already_have_warning']['name']);
+        $this->f->alreadyHave->update(['name' => 'A book']);
+        $this->assertArrayNotHasKey('already_have_warning', $view->list()['gifts'][0]);
+    }
+
+    public function test_mailbox_answer_does_not_attach_to_a_different_gift_description(): void
+    {
+        FakeModel::answers([], deploymentKey: false);
+        config(['genai.mcp.enabled' => true]);
+        app(UpdateGift::class)->handle($this->f->guest, $this->f->gift, ['name' => 'Mixer']);
+        Passport::actingAs($this->f->guest, [Scopes::MCP_USE, 'claims:write']);
+        $claim = $this->tool('claim_genai_request', ['queue' => DuplicateCheck::QUEUE])->json('result.structuredContent.request');
+        $this->assertIsArray($claim);
+        $this->f->gift->update(['name' => 'Boots']);
+        $this->tool('complete_genai_request', [
+            'request_id' => $claim['id'],
+            'lease_token' => $claim['lease_token'],
+            'response' => ['text' => '', 'tool_calls' => [['name' => 'report_matches', 'input' => ['matches' => [['entry_id' => $this->f->alreadyHave->id]]]]]],
+            'executor' => ['client' => 'test'],
+        ])->assertJsonPath('result.isError', false);
+        $this->assertSame(0, $this->withoutMockingConsoleOutput()->artisan('genai:mcp:deliver'));
+        $this->assertNull($this->f->gift->refresh()->owned_match);
     }
 
     public function test_a_new_item_is_checked_against_each_givers_gifts_with_the_deployment_key(): void

@@ -199,7 +199,7 @@ export function GuestListView({ list, me, client }: GuestListViewProps) {
             )}
           </section>
           <GuestAlreadyHave owner={owner} entries={list.already_have ?? []} />
-          <OtherGifts listId={list.id} owner={owner} gifts={gifts} client={client} onChange={setGifts} />
+          <OtherGifts entries={list.already_have} listId={list.id} owner={owner} gifts={gifts} client={client} onChange={setGifts} />
           <section className='flex items-start gap-3 rounded-2xl bg-info px-5 py-4 text-info-foreground'>
             <ShieldCheck className='mt-0.5 size-5 shrink-0' aria-hidden='true' />
             <p className='m-0 text-sm leading-relaxed text-info-foreground'>

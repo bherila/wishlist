@@ -136,6 +136,7 @@ export const api = {
   removeAlreadyHave: (entry: Ulid) => del<unknown>(paths.alreadyHave(entry)),
   /** `gifts.create` (guest only): something got for the owner that is not on the list. */
   addGift: (list: Ulid, input: GiftInput) => post<Gift>(paths.gifts(list), input),
+  updateGift: (gift: Ulid, input: Partial<GiftInput> & { dismiss_warning?: string }) => put<Gift>(paths.gift(gift), input),
   /** `gifts.delete` (guest only, the giver). */
   removeGift: (gift: Ulid) => del<unknown>(paths.gift(gift)),
   /** `gifts.link` (the giver): the item is the gift they got; it becomes their done claim. */

@@ -3,6 +3,7 @@
 namespace App\Domain\Lists\DuplicateCheck;
 
 use App\Domain\Lists\ListViewer;
+use App\Models\Gift;
 use App\Models\Item;
 use App\Models\User;
 use Bherila\GenAiLaravel\Contracts\MailboxAccessResolver;
@@ -57,6 +58,11 @@ final class DuplicateCheckMailboxAccess implements MailboxAccessResolver
         $metadata = $request->metadata ?? [];
         if ((int) ($metadata['wishlist_user_id'] ?? 0) !== $userId) {
             return false;
+        }
+        if (isset($metadata['owned_gift_id'])) {
+            $gift = Gift::query()->find((string) $metadata['owned_gift_id']);
+
+            return $gift instanceof Gift && $gift->user_id === $userId && ListViewer::for($user, $gift->list)->isGuest();
         }
         $item = Item::query()->find((string) ($metadata['wishlist_item_id'] ?? ''));
 

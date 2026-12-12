@@ -12,10 +12,12 @@ use App\Models\User;
 use App\Models\UserAiKey;
 use Bherila\GenAiLaravel\Clients\GenAiClientFactory;
 use Bherila\GenAiLaravel\Contracts\GenAiClient;
+use Bherila\GenAiLaravel\Contracts\QueuedGenAiClient;
 use Bherila\GenAiLaravel\Credentials\AnthropicCredentials;
 use Bherila\GenAiLaravel\Credentials\BedrockCredentials;
 use Bherila\GenAiLaravel\Credentials\GeminiCredentials;
 use Bherila\GenAiLaravel\Exceptions\GenAiRateLimitException;
+use Bherila\GenAiLaravel\GenAiRequest;
 use Bherila\GenAiLaravel\Mcp\EnqueueOptions;
 use Bherila\GenAiLaravel\Mcp\McpClientFactory;
 use Bherila\GenAiLaravel\Mcp\Models\McpMailbox;
@@ -134,9 +136,28 @@ final class DuplicateCheck
     private function check(Item $item, User $giver, Collection $gifts): void
     {
         $ids = array_values(array_map(strval(...), $gifts->pluck('id')->all()));
+        $fingerprint = hash('sha256', json_encode([...self::description($item), $ids], JSON_THROW_ON_ERROR));
+        $call = $this->ask($giver, fn ($client) => DuplicateCheckPrompt::request($client, $item, $gifts),
+            'duplicate-check:'.$item->id.':'.$giver->id.':'.substr($fingerprint, 0, 32), [
+                'wishlist_item_id' => $item->id,
+                'wishlist_gift_ids' => $ids,
+                'wishlist_item_fingerprint' => self::fingerprint($item),
+            ]);
+        if ($call !== null) {
+            $this->apply($item, $giver, DuplicateCheckPrompt::matches($call, $ids));
+        }
+    }
+
+    /**
+     * @param  Closure(GenAiClient|QueuedGenAiClient): GenAiRequest  $build
+     * @param  array<string, mixed>  $metadata
+     * @return array<string, mixed>|null
+     */
+    public function ask(User $giver, Closure $build, string $key, array $metadata): ?array
+    {
         foreach ($this->clients($giver) as $source => $client) {
             try {
-                $response = DuplicateCheckPrompt::request($client(), $item, $gifts)->generate();
+                $response = $build($client())->generate();
             } catch (GenAiRateLimitException $exception) {
                 throw $exception;
             } catch (Throwable $exception) {
@@ -148,12 +169,28 @@ final class DuplicateCheck
             if ($source === 'deployment') {
                 $this->ledger->record($response->usage);
             }
-            $this->apply($item, $giver, DuplicateCheckPrompt::matches($response->toolCallByName(DuplicateCheckPrompt::TOOL), $ids));
 
-            return;
+            return $response->toolCallByName(DuplicateCheckPrompt::TOOL);
         }
 
-        $this->enqueue($item, $giver, $gifts);
+        if (! (bool) config('duplicate_check.mailbox', false) || ! (bool) config('genai.mcp.enabled', false)) {
+            return null;
+        }
+        $mailbox = McpMailbox::query()->firstOrCreate(
+            ['owner_type' => User::class, 'owner_id' => (string) $giver->id, 'name' => self::MAILBOX],
+            ['enabled' => true],
+        );
+        if (! $mailbox->enabled) {
+            return null;
+        }
+        $build($this->mailboxes->forMailbox($mailbox))->enqueue(new EnqueueOptions(
+            queue: self::QUEUE,
+            idempotencyKey: $key,
+            expiresAt: now()->addDays(14),
+            metadata: ['wishlist_user_id' => $giver->id, ...$metadata],
+        ));
+
+        return null;
     }
 
     /**
@@ -176,37 +213,5 @@ final class DuplicateCheck
                 default => new AnthropicCredentials($key->api_key, $key->model),
             });
         }
-    }
-
-    /**
-     * Neither key: leave the question in the giver's own mailbox for an AI client they connect.
-     *
-     * @param  Collection<int, Gift>  $gifts
-     */
-    private function enqueue(Item $item, User $giver, Collection $gifts): void
-    {
-        if (! (bool) config('duplicate_check.mailbox', false) || ! (bool) config('genai.mcp.enabled', false)) {
-            return;
-        }
-        $mailbox = McpMailbox::query()->firstOrCreate(
-            ['owner_type' => User::class, 'owner_id' => (string) $giver->id, 'name' => self::MAILBOX],
-            ['enabled' => true],
-        );
-        if (! $mailbox->enabled) {
-            return;
-        }
-        $fingerprint = hash('sha256', json_encode([...self::description($item), $gifts->pluck('id')->all()], JSON_THROW_ON_ERROR));
-
-        DuplicateCheckPrompt::request($this->mailboxes->forMailbox($mailbox), $item, $gifts)->enqueue(new EnqueueOptions(
-            queue: self::QUEUE,
-            idempotencyKey: 'duplicate-check:'.$item->id.':'.$giver->id.':'.substr($fingerprint, 0, 32),
-            expiresAt: now()->addDays(14),
-            metadata: [
-                'wishlist_item_id' => $item->id,
-                'wishlist_user_id' => $giver->id,
-                'wishlist_gift_ids' => $gifts->pluck('id')->values()->all(),
-                'wishlist_item_fingerprint' => self::fingerprint($item),
-            ],
-        ));
     }
 }
