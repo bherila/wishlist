@@ -92,6 +92,10 @@ export function ListPage({ listId, me }: ListPageProps) {
           else await api.createItem(list.id, input);
           load();
         }}
+        onMove={async (item) => {
+          await api.moveToAlreadyHave(item.id);
+          load();
+        }}
         onRemove={async (item) => {
           await api.deleteItem(item.id);
           load();

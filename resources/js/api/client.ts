@@ -47,6 +47,7 @@ export const paths = {
   listArchive: (list: Ulid) => `${BASE}/lists/${seg(list)}/archive`,
   items: (list: Ulid) => `${BASE}/lists/${seg(list)}/items`,
   item: (item: Ulid) => `${BASE}/items/${seg(item)}`,
+  moveToAlreadyHave: (item: Ulid) => `${BASE}/items/${seg(item)}/move-to-already-have`,
   itemsReorder: (list: Ulid) => `${BASE}/lists/${seg(list)}/items/reorder`,
   detailSuggestions: () => `${BASE}/item-detail-suggestions`,
   claim: (item: Ulid) => `${BASE}/items/${seg(item)}/claim`,
@@ -109,6 +110,8 @@ export const api = {
   updateItem: (item: Ulid, input: Partial<ItemInput>) => put<OwnerItem>(paths.item(item), input),
   /** `items.delete` */
   deleteItem: (item: Ulid) => del<null>(paths.item(item)),
+  /** `items.move_to_already_have` */
+  moveToAlreadyHave: (item: Ulid) => post<null>(paths.moveToAlreadyHave(item)),
   /** Details the viewer used before on lists they own, to offer again in the item editor. */
   suggestItemDetails: () => get<DetailSuggestion[]>(paths.detailSuggestions()),
   /** `items.reorder` */

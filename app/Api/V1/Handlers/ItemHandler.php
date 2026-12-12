@@ -13,7 +13,7 @@ use App\Domain\Lists\Actions\UpdateItem;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
-/** items.create, items.update, items.delete, items.reorder, items.follow, items.unfollow, items.suggest_details. */
+/** items.create, items.update, items.delete, items.move_to_already_have, items.reorder, items.follow, items.unfollow, items.suggest_details. */
 final class ItemHandler extends Handler
 {
     public function store(Request $request, CreateItem $action): JsonResponse
@@ -29,6 +29,13 @@ final class ItemHandler extends Handler
     public function destroy(Request $request, DeleteItem $action): JsonResponse
     {
         $action->handle($this->actor($request), $this->item($request));
+
+        return $this->data(null);
+    }
+
+    public function moveToAlreadyHave(Request $request, DeleteItem $action): JsonResponse
+    {
+        $action->handle($this->actor($request), $this->item($request), moveToAlreadyHave: true);
 
         return $this->data(null);
     }

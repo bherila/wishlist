@@ -131,6 +131,24 @@ describe('ItemEditorDialog priority, exactness and suggestions', () => {
     expect(onSave.mock.calls[0][0].specs).toEqual([{ name: 'Shoe size', value: '10.5 wide', flexible: true }]);
   });
 
+  it('confirms a move separately from removal and keeps the editor open on failure', async () => {
+    const onMove = jest.fn().mockRejectedValueOnce(new Error('List full')).mockResolvedValue(undefined);
+    const onRemove = jest.fn();
+    const onOpenChange = jest.fn();
+    const item = guestItem();
+    render(<ItemEditorDialog open onOpenChange={onOpenChange} listTitle='Birthday' item={item} onSave={jest.fn()} onMove={onMove} onRemove={onRemove} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Remove from list' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Already have it' }));
+    expect(onMove).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, move it' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('List full');
+    expect(onOpenChange).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, move it' }));
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+    expect(onMove).toHaveBeenCalledWith(item);
+    expect(onRemove).not.toHaveBeenCalled();
+  });
+
   it('asks before removing an item', async () => {
     const onRemove = jest.fn().mockResolvedValue(undefined);
     const item = guestItem();

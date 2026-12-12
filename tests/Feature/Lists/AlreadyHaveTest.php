@@ -77,6 +77,36 @@ final class AlreadyHaveTest extends TestCase
         $this->assertThrows(fn () => app(RemoveAlreadyHave::class)->handle($this->f->owner, $this->f->alreadyHave), ValidationException::class);
     }
 
+    public function test_move_keeps_only_the_saved_fields_and_notifies_claimers(): void
+    {
+        $item = $this->f->claimedItem;
+        $notes = str_repeat('é', AlreadyHaveRules::NOTES_MAX);
+        $item->update(['notes' => $notes.'extra', 'priority' => 'high', 'price_estimate_cents' => 1234]);
+        Passport::actingAs($this->f->coOwner, ['lists:write']);
+        $this->withToken('test-token')->postJson('/api/v1/items/'.$item->id.'/move-to-already-have')
+            ->assertOk()->assertJsonPath('data', null);
+
+        $this->assertSoftDeleted($item);
+        $entry = $this->f->list->alreadyHave()->where('name', $item->name)->sole();
+        $this->assertSame([$item->url, $notes], [$entry->url, $entry->notes]);
+        $this->assertTrue($item->messages()->where('audience', 'guests')->whereNull('author_id')
+            ->where('body', $this->f->coOwner->name.' removed this item after you claimed it.')->exists());
+    }
+
+    public function test_full_already_have_leaves_item_and_messages_untouched(): void
+    {
+        foreach (range(2, AlreadyHaveRules::MAX_PER_LIST) as $n) {
+            AlreadyHave::query()->create(['list_id' => $this->f->list->id, 'name' => 'Thing '.$n]);
+        }
+        $item = $this->f->claimedItem;
+        $before = $item->messages()->count();
+        Passport::actingAs($this->f->owner, ['lists:write']);
+        $this->withToken('test-token')->postJson('/api/v1/items/'.$item->id.'/move-to-already-have')->assertUnprocessable();
+        $this->assertNotSoftDeleted($item);
+        $this->assertSame($before, $item->messages()->count());
+        $this->assertSame(AlreadyHaveRules::MAX_PER_LIST, $this->f->list->alreadyHave()->count());
+    }
+
     public function test_already_have_over_rest(): void
     {
         Passport::actingAs($this->f->owner, ['lists:read', 'lists:write']);
