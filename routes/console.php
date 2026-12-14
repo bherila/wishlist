@@ -20,3 +20,6 @@ Schedule::command('lists:send-reminders')->dailyAt('16:00')->withoutOverlapping(
 // clients submitted, and drop expired requests.
 Schedule::command('genai:mcp:deliver')->everyMinute()->withoutOverlapping(10);
 Schedule::command('genai:mcp:prune')->daily()->withoutOverlapping(10);
+
+// Keep refresh-token reuse evidence until every token in its family has expired.
+Schedule::command('bherila-auth:prune-refresh-token-families')->daily()->withoutOverlapping(10);
