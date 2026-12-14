@@ -15,7 +15,9 @@ const oauthKeys = generateKeyPairSync('rsa', {
   publicKeyEncoding: { type: 'spki', format: 'pem' },
 });
 
-// The server is `php artisan serve --no-reload` (so the environment below reaches it) on a
+// The server is PHP's built-in server, exec'd so Playwright's stop signal reaches it and its
+// PHP_CLI_SERVER_WORKERS workers (`artisan serve` from Laravel 13.46 left them running and hung
+// teardown), with the environment below, on a
 // fresh, seeded SQLite file. The test-only sign-in route (routes/e2e.php) exists only
 // because both APP_ENV=testing and E2E_LOGIN_ENABLED=true are set here.
 const serverEnv: Record<string, string> = {
@@ -59,7 +61,7 @@ export default defineConfig({
     { name: 'dark', use: { ...devices['Desktop Chrome'], colorScheme: 'dark' } },
   ],
   webServer: {
-    command: `rm -f "${database}" && touch "${database}" && php artisan migrate:fresh --seeder=E2eSeeder --seed --force --no-interaction && php artisan serve --no-reload --host=127.0.0.1 --port=${PORT}`,
+    command: `rm -f "${database}" && touch "${database}" && php artisan migrate:fresh --seeder=E2eSeeder --seed --force --no-interaction && cd public && exec php -S 127.0.0.1:${PORT} ../vendor/laravel/framework/src/Illuminate/Foundation/resources/server.php`,
     url: `${baseURL}/up`,
     env: serverEnv,
     reuseExistingServer: false,
