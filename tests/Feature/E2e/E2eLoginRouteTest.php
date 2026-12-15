@@ -4,6 +4,8 @@ namespace Tests\Feature\E2e;
 
 use App\Models\User;
 use App\Support\E2eLogin;
+use BWH\Auth\OAuth\AuthenticationRequirement;
+use BWH\Auth\OAuth\Session\AuthenticationContext;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Route;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -67,7 +69,9 @@ class E2eLoginRouteTest extends TestCase
         $this->enableRoute();
         $user = User::factory()->create(['email' => 'e2e@example.test']);
 
-        $this->get('/__e2e/login/e2e@example.test')->assertRedirect('/');
+        $this->get('/__e2e/login/e2e@example.test')->assertRedirect('/')
+            ->assertSessionHas(AuthenticationContext::SESSION_KEY.'.acr', AuthenticationRequirement::ACR_SINGLE)
+            ->assertSessionHas(AuthenticationContext::SESSION_KEY.'.amr', ['pwd']);
         $this->assertAuthenticatedAs($user);
         $this->get('/__e2e/login/nobody@example.test')->assertNotFound();
     }

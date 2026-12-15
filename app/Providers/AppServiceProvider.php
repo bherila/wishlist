@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use App\Api\V1\Auth\AgentAuthCodeRepository;
 use App\Api\V1\Auth\ApiPrincipalResolver;
 use App\Api\V1\Auth\InternalApiDispatch;
 use App\Api\V1\Operations;
@@ -29,6 +30,7 @@ use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\Facades\Vite;
 use Illuminate\Support\ServiceProvider;
+use Laravel\Passport\Bridge\AuthCodeRepository;
 use Spatie\Csp\AddCspHeaders;
 
 class AppServiceProvider extends ServiceProvider
@@ -54,6 +56,7 @@ class AppServiceProvider extends ServiceProvider
             $app->make(OperationRegistry::class),
             new ConfigDeploymentFlags((array) config('agent_api.flags', [])),
         ));
+        $this->app->bind(AuthCodeRepository::class, AgentAuthCodeRepository::class);
         $this->app->bind(PrincipalResolver::class, ApiPrincipalResolver::class);
         $this->app->scoped(InternalApiDispatch::class);
         $this->app->singleton(McpHttpPolicy::class, static fn (): McpHttpPolicy => new McpHttpPolicy(
