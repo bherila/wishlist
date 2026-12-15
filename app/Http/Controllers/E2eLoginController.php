@@ -4,6 +4,9 @@ namespace App\Http\Controllers;
 
 use App\Domain\Lists\Actions\ApplyPendingInvitations;
 use App\Models\User;
+use BWH\Auth\OAuth\AuthenticationRequirement;
+use BWH\Auth\OAuth\OAuthIdentity;
+use BWH\Auth\OAuth\Session\AuthenticationContext;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 
@@ -17,6 +20,16 @@ final class E2eLoginController extends Controller
 
         auth()->login($user);
         $request->session()->regenerate();
+        // Model a provider password sign-in for the browser's agent consent flow.
+        AuthenticationContext::remember($request, new OAuthIdentity(
+            provider: 'e2e',
+            subject: (string) $user->getKey(),
+            name: $user->name,
+            email: $user->email,
+            authTime: now()->timestamp,
+            amr: ['pwd'],
+            acr: AuthenticationRequirement::ACR_SINGLE,
+        ), $user);
 
         return redirect('/');
     }

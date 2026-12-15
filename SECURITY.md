@@ -75,6 +75,13 @@ controller; [docs/IDENTITY.md](docs/IDENTITY.md)). What that trusts the provider
   signs in, and anything the application keys on an address, such as accepting an
   invitation, relies on it. An address never adopts an existing account: a collision is a
   409 until an operator links the two with `oauth:bind-subject`.
+- **New REST and MCP grants require the provider’s authentication context.** Wishlist
+  checks the account-bound sign-in time, assurance level (`acr`) and method (`amr`)
+  before issuing each authorization code, including automatic approval. Password,
+  passkey and federated sign-ins qualify, including a password followed by a code.
+  A recovery email code alone permits website access only. Sessions missing these
+  claims need a new sign-in before connecting an agent. Existing grants keep their
+  normal refresh and revocation rules.
 - **The provider ends access the application cannot see.** A person the provider disables
   or ungrants keeps an existing session here until `BHERILA_AUTH_PROVIDER_IDENTITY_ENABLED`
   is on, after which `RequireActiveProviderSession` ends it on the next request.
