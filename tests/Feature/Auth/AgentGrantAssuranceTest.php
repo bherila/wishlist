@@ -115,7 +115,7 @@ final class AgentGrantAssuranceTest extends TestCase
             'https://id.example.test/oauth/token' => Http::response(['access_token' => 'synthetic', 'token_type' => 'Bearer']),
             'https://id.example.test/api/oauth/user' => Http::response([
                 'sub' => 'person', 'name' => 'Example Person', 'email' => 'person@example.test', 'email_verified' => true,
-                'auth_time' => now()->timestamp, 'amr' => $methods, 'acr' => $level,
+                'auth_time' => now()->getTimestamp(), 'amr' => $methods, 'acr' => $level,
             ]),
         ]);
         $this->get('/oauth/redirect')->assertRedirect();

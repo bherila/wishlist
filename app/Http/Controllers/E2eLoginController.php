@@ -26,7 +26,7 @@ final class E2eLoginController extends Controller
             subject: (string) $user->getKey(),
             name: $user->name,
             email: $user->email,
-            authTime: now()->timestamp,
+            authTime: now()->getTimestamp(),
             amr: ['pwd'],
             acr: AuthenticationRequirement::ACR_SINGLE,
         ), $user);
