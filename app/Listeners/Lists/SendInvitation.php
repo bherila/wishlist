@@ -5,6 +5,7 @@ namespace App\Listeners\Lists;
 use App\Domain\Lists\AudiencePushPolicy;
 use App\Domain\Lists\Events\InvitationRequested;
 use App\Domain\Lists\Events\MemberRemoved;
+use App\Domain\Lists\Invitations\AddressInvitationLock;
 use App\Domain\Lists\Invitations\ProviderInvitationStatus;
 use App\Domain\Lists\MessageAudience;
 use App\Domain\Lists\Occasion;
@@ -26,6 +27,7 @@ use BWH\Auth\OAuth\Invitations\ApplicationInvitationRateLimited;
 use BWH\Auth\OAuth\Invitations\ApplicationInvitations;
 use BWH\Auth\OAuth\Invitations\ApplicationInvitationUnavailable;
 use BWH\Auth\OAuth\Invitations\IssuedInvitation;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Queue\InteractsWithQueue;
@@ -52,6 +54,9 @@ use InvalidArgumentException;
  * `issue()` resends the address's newest invitation (from any of its rows) before it creates one,
  * and the result is written to every pending row of that address. The link is stored only on rows
  * whose inviter asked for this one; an older copy elsewhere stopped working when it was reissued.
+ * All of it runs under the address's AddressInvitationLock, which a revoke also takes, so a revoke
+ * never lands between this resend and the rows that share it; a worker that cannot get the lock in
+ * time is `retrying` like a busy provider.
  *
  * A member removed while the provider was issuing their invitation gets no link stored, and the
  * invitation is revoked (MemberRemoved → RevokeProviderInvitation) unless the address is still
@@ -72,6 +77,7 @@ final class SendInvitation implements ShouldQueue
     public function __construct(
         private readonly ApplicationInvitations $invitations,
         private readonly SendsPush $push,
+        private readonly AddressInvitationLock $addressLock,
     ) {}
 
     public function handle(InvitationRequested $event): void
@@ -115,35 +121,75 @@ final class SendInvitation implements ShouldQueue
 
     private function askProvider(ListMember $member, User $inviter): void
     {
-        if ($inviter->oauth_subject === null) {
+        $actorSubject = $inviter->oauth_subject;
+        if ($actorSubject === null) {
             $this->record($member, ProviderInvitationStatus::Failed, 'inviter_not_bound');
 
             return;
         }
 
         try {
-            $issued = $this->issue($member, $inviter->oauth_subject);
-        } catch (ApplicationInvitationUnavailable|ApplicationInvitationRateLimited|ApplicationInvitationConflict $busy) {
-            $retry = $this->attempts() < self::ATTEMPTS;
-            $this->record($member, $retry ? ProviderInvitationStatus::Retrying : ProviderInvitationStatus::Failed, $busy->error->value);
-            Log::warning('invitations: provider unavailable', ['member_id' => $member->id, 'error' => $busy->error->value, 'will_retry' => $retry]);
-            if ($retry) {
-                $this->release($busy->retryAfter ?? self::BACKOFF[min($this->attempts(), count(self::BACKOFF)) - 1]);
-            }
-
-            return;
-        } catch (ApplicationInvitationException $refused) {
-            $this->record($member, ProviderInvitationStatus::Failed, $refused->error->value);
-            Log::warning('invitations: provider refused', ['member_id' => $member->id, 'error' => $refused->error->value]);
-
-            return;
-        } catch (InvalidArgumentException) {
-            $this->record($member, ProviderInvitationStatus::Failed, ApplicationInvitationError::InvalidRequest->value);
+            // Held from reading the address's newest invitation to sharing the result, so a
+            // revoke (or another list's issue) for the same address cannot land in between.
+            $removed = $this->addressLock->hold($member->email, fn (): ?ListMember => $this->issueAndStore($member, $inviter, $actorSubject));
+        } catch (LockTimeoutException) {
+            $this->retryLater($member, ApplicationInvitationError::ConcurrentInvitation->value, null);
 
             return;
         }
 
-        $removed = DB::transaction(function () use ($member, $inviter, $issued): ?ListMember {
+        // Removed while the provider was issuing: the removal had no invitation to end, so end
+        // this one the same way a removal does (RevokeProviderInvitation, with its retries). It
+        // takes the address lock itself, so this runs after the lock is released.
+        if ($removed !== null) {
+            MemberRemoved::dispatch($removed, $inviter);
+        }
+    }
+
+    /**
+     * Ask the provider and record the outcome. Returns the member row when it was removed while
+     * the provider was issuing (its invitation then needs revoking), else null.
+     */
+    private function issueAndStore(ListMember $member, User $inviter, string $actorSubject): ?ListMember
+    {
+        try {
+            $issued = $this->issue($member, $actorSubject);
+        } catch (ApplicationInvitationUnavailable|ApplicationInvitationRateLimited|ApplicationInvitationConflict $busy) {
+            $this->retryLater($member, $busy->error->value, $busy->retryAfter);
+
+            return null;
+        } catch (ApplicationInvitationException $refused) {
+            $this->record($member, ProviderInvitationStatus::Failed, $refused->error->value);
+            Log::warning('invitations: provider refused', ['member_id' => $member->id, 'error' => $refused->error->value]);
+
+            return null;
+        } catch (InvalidArgumentException) {
+            $this->record($member, ProviderInvitationStatus::Failed, ApplicationInvitationError::InvalidRequest->value);
+
+            return null;
+        }
+
+        return $this->store($member, $inviter, $issued);
+    }
+
+    /** The provider (or another worker on the same address) is busy: try again, then give up. */
+    private function retryLater(ListMember $member, string $error, ?int $retryAfter): void
+    {
+        $retry = $this->attempts() < self::ATTEMPTS;
+        $this->record($member, $retry ? ProviderInvitationStatus::Retrying : ProviderInvitationStatus::Failed, $error);
+        Log::warning('invitations: provider unavailable', ['member_id' => $member->id, 'error' => $error, 'will_retry' => $retry]);
+        if ($retry) {
+            $this->release($retryAfter ?? self::BACKOFF[min($this->attempts(), count(self::BACKOFF)) - 1]);
+        }
+    }
+
+    /**
+     * Write the issued invitation to the member and to every other pending row of the address.
+     * Returns the member row when it was removed while the provider was issuing.
+     */
+    private function store(ListMember $member, User $inviter, IssuedInvitation $issued): ?ListMember
+    {
+        return DB::transaction(function () use ($member, $inviter, $issued): ?ListMember {
             $rows = self::pendingRowsOf($member->email)->orderBy('id')->lockForUpdate()->get();
             $row = ListMember::query()->lockForUpdate()->find($member->id);
             if ($row === null) {
@@ -178,12 +224,6 @@ final class SendInvitation implements ShouldQueue
 
             return $stillWanted ? null : $row;
         });
-
-        // Removed while the provider was issuing: the removal had no invitation to end, so end
-        // this one the same way a removal does (RevokeProviderInvitation, with its retries).
-        if ($removed !== null) {
-            MemberRemoved::dispatch($removed, $inviter);
-        }
     }
 
     /**

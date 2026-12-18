@@ -151,7 +151,10 @@ same address can be pending on several lists. So the invitation belongs to the a
 it again, on any list, resends the address's newest invitation rather than creating one, and the
 result is written to every pending row of that address. A resend replaces the link, so each row
 keeps it only if its inviter is the one who asked. Removing the address from a list revokes the
-invitation only when no other list is still waiting for it.
+invitation only when no other list is still waiting for it. Issuing and revoking for one address
+run one at a time (`AddressInvitationLock`, a cache lock keyed by a hash of the address), so a
+revoke never lands between another list's resend of the same invitation and the rows that share
+it; a worker that cannot get the address in time retries like one facing a busy provider.
 
 Application configuration (`.env`):
 
