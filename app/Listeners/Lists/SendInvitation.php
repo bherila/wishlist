@@ -27,6 +27,7 @@ use BWH\Auth\OAuth\Invitations\ApplicationInvitations;
 use BWH\Auth\OAuth\Invitations\ApplicationInvitationUnavailable;
 use BWH\Auth\OAuth\Invitations\IssuedInvitation;
 use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -46,10 +47,16 @@ use InvalidArgumentException;
  * released to try again; after the last attempt it is `failed`, and a resend tries again. A
  * refusal that retrying cannot fix (misconfiguration, an ineligible inviter) is `failed` at once.
  *
+ * The provider keeps one pending invitation per address, and a create supersedes it, while the
+ * same address can be pending on several lists here. So the invitation belongs to the address:
+ * `issue()` resends the address's newest invitation (from any of its rows) before it creates one,
+ * and the result is written to every pending row of that address. The link is stored only on rows
+ * whose inviter asked for this one; an older copy elsewhere stopped working when it was reissued.
+ *
  * A member removed while the provider was issuing their invitation gets no link stored, and the
- * invitation is revoked (MemberRemoved → RevokeProviderInvitation). A removal that loaded the
- * row before the invitation landed is covered the other way round: that listener falls back to
- * the removed row's own invitation.
+ * invitation is revoked (MemberRemoved → RevokeProviderInvitation) unless the address is still
+ * pending on another list. A removal that loaded the row before the invitation landed is covered
+ * the other way round: that listener falls back to the removed row's own invitation.
  */
 final class SendInvitation implements ShouldQueue
 {
@@ -137,20 +144,37 @@ final class SendInvitation implements ShouldQueue
         }
 
         $removed = DB::transaction(function () use ($member, $inviter, $issued): ?ListMember {
+            $rows = self::pendingRowsOf($member->email)->orderBy('id')->lockForUpdate()->get();
             $row = ListMember::query()->lockForUpdate()->find($member->id);
             if ($row === null) {
                 return null;
             }
+            $status = $issued->emailSent ? ProviderInvitationStatus::Sent : ProviderInvitationStatus::LinkOnly;
             $stillWanted = $row->removed_at === null;
             $row->forceFill([
                 'provider_invitation_id' => $issued->id,
                 // A removed row never holds a working link, not even until the revoke lands.
                 'provider_invitation_link' => $stillWanted ? $issued->link() : null,
                 'provider_invitation_actor_id' => $inviter->id,
-                'provider_invitation_status' => $issued->emailSent ? ProviderInvitationStatus::Sent : ProviderInvitationStatus::LinkOnly,
+                'provider_invitation_status' => $status,
                 'provider_invitation_error' => null,
                 'provider_invitation_attempted_at' => now(),
             ])->save();
+
+            // The address's other pending rows: this is now its only working invitation. Each
+            // keeps its own inviter, who sees the new link only if they are the one who asked.
+            foreach ($rows as $other) {
+                if ($other->id === $row->id) {
+                    continue;
+                }
+                $other->forceFill([
+                    'provider_invitation_id' => $issued->id,
+                    'provider_invitation_link' => $other->provider_invitation_actor_id === $inviter->id ? $issued->link() : null,
+                    'provider_invitation_status' => $status,
+                    'provider_invitation_error' => null,
+                    'provider_invitation_attempted_at' => now(),
+                ])->save();
+            }
 
             return $stillWanted ? null : $row;
         });
@@ -162,12 +186,20 @@ final class SendInvitation implements ShouldQueue
         }
     }
 
-    /** Resend the provider's pending invitation when there is one, else create one. */
+    /**
+     * Resend the address's pending invitation when there is one, else create one. The newest
+     * invitation any row of the address holds is the only one that can still be pending (a create
+     * supersedes the ones before it), whichever list or inviter it was asked for.
+     */
     private function issue(ListMember $member, string $actorSubject): IssuedInvitation
     {
-        if ($member->provider_invitation_id !== null) {
+        $invitationId = ListMember::query()
+            ->where('email', $member->email)
+            ->whereNull('user_id')
+            ->max('provider_invitation_id');
+        if ($invitationId !== null) {
             try {
-                return $this->invitations->resend($actorSubject, $member->provider_invitation_id);
+                return $this->invitations->resend($actorSubject, (int) $invitationId);
             } catch (ApplicationInvitationNotFound|ApplicationInvitationConflict $gone) {
                 // Revoked, accepted elsewhere, or unknown: a new invitation supersedes it.
                 if ($gone->error === ApplicationInvitationError::ConcurrentInvitation) {
@@ -177,6 +209,16 @@ final class SendInvitation implements ShouldQueue
         }
 
         return $this->invitations->create($actorSubject, $member->email);
+    }
+
+    /**
+     * Rows still waiting for this address to sign up: not removed, no account bound.
+     *
+     * @return Builder<ListMember>
+     */
+    public static function pendingRowsOf(string $email): Builder
+    {
+        return ListMember::query()->where('email', $email)->whereNull('removed_at')->whereNull('user_id');
     }
 
     private function record(ListMember $member, ProviderInvitationStatus $status, string $error): void

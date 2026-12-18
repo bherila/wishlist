@@ -12,6 +12,8 @@ use App\Listeners\Lists\RevokeProviderInvitation;
 use App\Mail\InvitationMail;
 use App\Models\ListMember;
 use App\Models\NotificationPreference;
+use App\Models\User;
+use App\Models\WishList;
 use BWH\Auth\OAuth\Invitations\ApplicationInvitationError;
 use BWH\Auth\OAuth\Invitations\ApplicationInvitations;
 use BWH\Auth\OAuth\Invitations\InvitationStatus;
@@ -275,6 +277,95 @@ final class InvitationDeliveryTest extends WiringTestCase
         $this->assertSame(1, $row->provider_invitation_id);
         $this->assertNull($row->provider_invitation_link);
         $this->provider->assertRevoked(1, actor: 'sub'.$this->owner->id);
+    }
+
+    public function test_the_same_address_on_two_lists_shares_one_provider_invitation(): void
+    {
+        $first = $this->pendingRow(app(InviteMember::class)->handle($this->owner, $this->list, ['email' => 'pending@example.test']));
+        $firstLink = (string) $first->provider_invitation_link;
+        [$otherOwner, $otherList] = $this->otherList();
+
+        $second = $this->pendingRow(app(InviteMember::class)->handle($otherOwner, $otherList, ['email' => 'pending@example.test']));
+
+        // No second create, which would have superseded the first list's invitation.
+        $this->provider->assertRequestCount(1, 'create');
+        $this->provider->assertResent(1, actor: 'sub'.$otherOwner->id);
+        $this->assertSame('pending', $this->provider->invitation(1)['status'] ?? null);
+        $first->refresh();
+        $this->assertSame(1, $first->provider_invitation_id);
+        $this->assertSame(1, $second->provider_invitation_id);
+        $this->assertSame(ProviderInvitationStatus::Sent, $first->provider_invitation_status);
+        // The resend replaced the first link; only the one who asked holds the new one.
+        $this->assertNotSame($firstLink, $second->provider_invitation_link);
+        $this->assertSame($this->provider->invitation(1)['link'] ?? null, $second->provider_invitation_link);
+        $this->assertNull($first->provider_invitation_link);
+        $this->assertSame($this->owner->id, $first->provider_invitation_actor_id);
+        $this->actingAs($this->owner)->getJson('/lists/'.$this->list->id.'/members/'.$first->id.'/invitation')
+            ->assertJson(['delivery' => 'sent', 'link' => null]);
+
+        // A resend from the first list reissues the same invitation, and the link moves there.
+        app(ResendInvitation::class)->handle($this->owner, $first);
+        $this->provider->assertRequestCount(1, 'create');
+        $this->assertSame($this->provider->invitation(1)['link'] ?? null, $first->refresh()->provider_invitation_link);
+        $this->assertNull($second->refresh()->provider_invitation_link);
+    }
+
+    public function test_one_inviter_on_two_lists_keeps_the_working_link_on_both(): void
+    {
+        $first = $this->pendingRow(app(InviteMember::class)->handle($this->owner, $this->list, ['email' => 'pending@example.test']));
+        $secondList = WishList::factory()->ownedBy($this->owner)->create(['title' => 'Holiday list', 'occasion' => 'christmas']);
+
+        $second = $this->pendingRow(app(InviteMember::class)->handle($this->owner, $secondList, ['email' => 'pending@example.test']));
+
+        $link = $this->provider->invitation(1)['link'] ?? null;
+        $this->assertSame($link, $second->provider_invitation_link);
+        $this->assertSame($link, $first->refresh()->provider_invitation_link);
+    }
+
+    public function test_removing_the_address_from_one_list_leaves_the_invitation_for_the_other(): void
+    {
+        $first = $this->pendingRow(app(InviteMember::class)->handle($this->owner, $this->list, ['email' => 'pending@example.test']));
+        [$otherOwner, $otherList] = $this->otherList();
+        $second = $this->pendingRow(app(InviteMember::class)->handle($otherOwner, $otherList, ['email' => 'pending@example.test']));
+
+        app(RemoveMember::class)->handle($otherOwner, $second);
+
+        $this->assertSame([], $this->provider->calls('revoke'));
+        $this->assertSame('pending', $this->provider->invitation(1)['status'] ?? null);
+        $this->assertNull($second->refresh()->provider_invitation_link);
+
+        // The last list to drop the address ends the invitation.
+        app(RemoveMember::class)->handle($this->owner, $first);
+        $this->provider->assertRevoked(1, actor: 'sub'.$this->owner->id);
+        $this->assertSame('revoked', $this->provider->invitation(1)['status'] ?? null);
+    }
+
+    public function test_an_address_whose_earlier_invitation_was_revoked_gets_a_new_one(): void
+    {
+        $first = $this->pendingRow(app(InviteMember::class)->handle($this->owner, $this->list, ['email' => 'pending@example.test']));
+        app(RemoveMember::class)->handle($this->owner, $first);
+        [$otherOwner, $otherList] = $this->otherList();
+
+        $second = $this->pendingRow(app(InviteMember::class)->handle($otherOwner, $otherList, ['email' => 'pending@example.test']));
+
+        $this->provider->assertRequestCount(2, 'create');
+        $this->assertSame(2, $second->provider_invitation_id);
+        $this->assertSame(ProviderInvitationStatus::Sent, $second->provider_invitation_status);
+        $this->assertSame(1, $first->refresh()->provider_invitation_id, 'A removed row keeps the invitation it ended.');
+    }
+
+    /** @param  array<string, mixed>  $member */
+    private function pendingRow(array $member): ListMember
+    {
+        return ListMember::query()->findOrFail((int) $member['id']);
+    }
+
+    /** @return array{0: User, 1: WishList} */
+    private function otherList(): array
+    {
+        $owner = $this->person('Paula Parent', 'paula@example.test');
+
+        return [$owner, WishList::factory()->ownedBy($owner)->create(['title' => 'Shower list', 'occasion' => 'baby_shower'])];
     }
 
     /** @return list<MemberRemoved> */

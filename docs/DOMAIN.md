@@ -185,7 +185,7 @@ All events dispatch after the transaction commits. The domain defines and fires 
 | `InvitationRequested` | `member`, `list`, `inviter`, `resend`, `note`; `hasAccount()` | Send the invitation; for a pending row, call the provider. |
 | `ItemChangedAfterClaim` | `item`, `editor`, `change` (`updated`/`deleted`), `claimerIds`, `notice` | `notice` has already gone out through `MessagePosted`, so don't email it twice. |
 | `ItemAdded` | `item`, `owner` | For "new items on shared lists". |
-| `MemberRemoved` | `member`, `remover`, `providerInvitationId` | Rotate the member's reply tokens, and revoke the pending provider invitation the removal ended (captured at removal, so a late revoke never touches a re-invitation). |
+| `MemberRemoved` | `member`, `remover`, `providerInvitationId` | Rotate the member's reply tokens, and revoke the pending provider invitation the removal ended (captured at removal, so a late revoke never touches a re-invitation), unless the address is still pending on another list. |
 
 The listeners are in `app/Listeners/Lists`, registered by event discovery
 (`tests/Feature/Lists/ListenerRegistrationTest.php` pins each event's listeners, once):
@@ -195,7 +195,7 @@ The listeners are in `app/Listeners/Lists`, registered by event discovery
 | `MessagePosted` | `SendMessageNotifications` (queued) | `ThreadMessageMail` to each follower that `MessageRecipients`, the mail `RecipientPolicy` and `ListViewer::canRead()` all allow, each with its own Reply-To token and one-click unsubscribe; `MessagePush` through `SendsPush` with `AudiencePushPolicy`. |
 | `InvitationRequested` | `SendInvitation` (queued) | Account here: `InvitationMail` (co-owner copy for an owner) and `InvitationPush`. No account: the provider invitation (`docs/IDENTITY.md`); its state is on the member row (`provider_invitation_*`). |
 | `ItemAdded` | `QueueNewItemsAnnouncement` | Schedules `AnnounceNewItems`, one digest per list 10 minutes out, to joined guests who turned "new items" on. Each guest's sent-marker (`notification_deliveries`, per channel) is written after their send, and the list's marker only after everyone is handled, so a retry after a failure tells the rest and nobody twice. |
-| `MemberRemoved` | `RevokeRemovedMemberReplyTokens` (sync), `RevokeProviderInvitation` (queued) | Reply addresses for that list stop at once; a pending provider invitation is revoked. |
+| `MemberRemoved` | `RevokeRemovedMemberReplyTokens` (sync), `RevokeProviderInvitation` (queued) | Reply addresses for that list stop at once; a pending provider invitation is revoked unless another list still waits for the address. |
 | `ItemClaimed`, `ItemReleased` | none | A claim notifies nobody: never an owner, and not co-guests either (they see it on the list). |
 | `ItemChangedAfterClaim` | none | The notice is a message and goes out once, through `MessagePosted`. |
 

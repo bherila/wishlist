@@ -19,9 +19,13 @@ use InvalidArgumentException;
  * Removing a pending member (no account yet) revokes their invitation at the identity provider,
  * so the sign-up link stops admitting them, and drops the stored copy of the link.
  *
- * It is keyed to the member row and the invitation the removal ended, never the address: if the
- * row was restored by a re-invitation before this ran (a queued retry during a provider outage),
- * it does nothing, and a removal's stale revoke never touches a newer invitation or its link.
+ * It is keyed to the member row and the invitation the removal ended: if the row was restored by
+ * a re-invitation before this ran (a queued retry during a provider outage), it does nothing, and
+ * a removal's stale revoke never touches a newer invitation or its link.
+ *
+ * The provider's invitation admits the address, not a list, and the address can be pending on
+ * other lists too (SendInvitation shares one invitation between them). While it is, the
+ * invitation stays: revoking it would end theirs as well.
  */
 final class RevokeProviderInvitation implements ShouldQueue
 {
@@ -45,6 +49,10 @@ final class RevokeProviderInvitation implements ShouldQueue
         }
         if ($member->provider_invitation_id === $invitationId) {
             $member->forceFill(['provider_invitation_link' => null])->save();
+        }
+
+        if (SendInvitation::pendingRowsOf($member->email)->whereKeyNot($member->id)->exists()) {
+            return;
         }
 
         $actor = $event->remover->oauth_subject;
