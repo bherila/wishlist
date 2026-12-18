@@ -146,6 +146,13 @@ keeps the provider's invitation id, the link (an `encrypted` cast, `$hidden`), w
 request produced it. Signing in with the invited address binds the row and drops the link;
 removing the member revokes the invitation at the provider.
 
+The provider keeps one pending invitation per address, and a new create supersedes it, but the
+same address can be pending on several lists. So the invitation belongs to the address: inviting
+it again, on any list, resends the address's newest invitation rather than creating one, and the
+result is written to every pending row of that address. A resend replaces the link, so each row
+keeps it only if its inviter is the one who asked. Removing the address from a list revokes the
+invitation only when no other list is still waiting for it.
+
 Application configuration (`.env`):
 
 ```dotenv
