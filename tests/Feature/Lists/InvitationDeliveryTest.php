@@ -403,6 +403,49 @@ final class InvitationDeliveryTest extends WiringTestCase
         $this->provider->assertRevoked(1, actor: 'sub'.$this->owner->id);
     }
 
+    public function test_a_member_re_invited_while_the_revoke_waits_for_the_address_keeps_the_invitation(): void
+    {
+        $row = $this->pendingRow(app(InviteMember::class)->handle($this->owner, $this->list, ['email' => 'pending@example.test']));
+        Event::fake([MemberRemoved::class]);
+        app(RemoveMember::class)->handle($this->owner, $row);
+        $removal = $this->removals()[0];
+
+        // While the revoke waits for the address, the owner invites the same person again: the
+        // row is restored and its invitation resent before the revoke gets the lock.
+        $this->app->instance(AddressInvitationLock::class, new class(fn () => app(InviteMember::class)->handle($this->owner, $this->list, ['email' => 'pending@example.test'])) extends AddressInvitationLock
+        {
+            private ?Closure $whileWaiting;
+
+            public function __construct(Closure $whileWaiting)
+            {
+                parent::__construct(waitSeconds: 0);
+                $this->whileWaiting = $whileWaiting;
+            }
+
+            public function hold(string $email, Closure $callback): mixed
+            {
+                $otherWorker = $this->whileWaiting;
+                $this->whileWaiting = null;
+                if ($otherWorker !== null) {
+                    $otherWorker();
+                }
+
+                return parent::hold($email, $callback);
+            }
+        });
+
+        app(RevokeProviderInvitation::class)->handle($removal);
+
+        $row->refresh();
+        $this->assertNull($row->removed_at);
+        $this->provider->assertResent(1, actor: 'sub'.$this->owner->id);
+        $this->assertSame([], $this->provider->calls('revoke'));
+        $invitation = $this->provider->invitation(1);
+        $this->assertNotNull($invitation);
+        $this->assertSame('pending', $invitation['status']);
+        $this->assertSame($invitation['link'], $row->provider_invitation_link);
+    }
+
     /** Run $during once, just before the fake provider's next $operation call. */
     private function hookBefore(string $operation, Closure $during): void
     {

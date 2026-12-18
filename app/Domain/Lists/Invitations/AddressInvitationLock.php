@@ -18,8 +18,10 @@ use Illuminate\Support\Facades\Cache;
  * The key is a hash, so the cache never holds the address. The lock outlives the longest
  * conversation (three provider calls of at most 30 seconds each); a worker that dies holding it
  * frees it when it expires.
+ *
+ * Not final: tests extend it to act as another worker that takes the address during a wait.
  */
-final class AddressInvitationLock
+class AddressInvitationLock
 {
     public const SECONDS = 120;
 

@@ -44,7 +44,7 @@ final class RevokeProviderInvitation implements ShouldQueue
     public function handle(MemberRemoved $event): void
     {
         $member = ListMember::query()->find($event->member->id);
-        if ($member === null || $member->removed_at === null || $member->user_id !== null) {
+        if (! self::stillRemoved($member)) {
             return;
         }
         // None at removal: an invitation still being created (the provider was busy) may have
@@ -53,21 +53,22 @@ final class RevokeProviderInvitation implements ShouldQueue
         if ($invitationId === null) {
             return;
         }
-        if ($member->provider_invitation_id === $invitationId) {
-            $member->forceFill(['provider_invitation_link' => null])->save();
-        }
-
-        $actor = $event->remover->oauth_subject;
-        if ($actor === null) {
-            return;
-        }
 
         try {
-            // The check and the revoke under the address lock: another list's resend of this same
-            // invitation either finished first (and its row is pending, so this stops) or waits
-            // until the revoke has landed (and then creates a new invitation).
-            $this->addressLock->hold($member->email, function () use ($member, $actor, $invitationId): void {
-                if (! SendInvitation::pendingRowsOf($member->email)->whereKeyNot($member->id)->exists()) {
+            // Everything from here runs under the address lock, so another list's (or this
+            // row's own) re-invitation either finished first and is seen below, or waits until
+            // the revoke has landed and then creates a new invitation.
+            $this->addressLock->hold($member->email, function () use ($member, $event, $invitationId): void {
+                // Re-read: the row may have been restored by a re-invitation while this waited.
+                $member = ListMember::query()->find($member->id);
+                if (! self::stillRemoved($member)) {
+                    return;
+                }
+                if ($member->provider_invitation_id === $invitationId) {
+                    $member->forceFill(['provider_invitation_link' => null])->save();
+                }
+                $actor = $event->remover->oauth_subject;
+                if ($actor !== null && ! SendInvitation::pendingRowsOf($member->email)->whereKeyNot($member->id)->exists()) {
                     $this->revoke($member, $actor, $invitationId);
                 }
             });
@@ -76,6 +77,12 @@ final class RevokeProviderInvitation implements ShouldQueue
                 Log::warning('invitations: revoke gave up waiting for the address', ['member_id' => $member->id]);
             }
         }
+    }
+
+    /** @phpstan-assert-if-true ListMember $member */
+    private static function stillRemoved(?ListMember $member): bool
+    {
+        return $member !== null && $member->removed_at !== null && $member->user_id === null;
     }
 
     private function revoke(ListMember $member, string $actor, int $invitationId): void
