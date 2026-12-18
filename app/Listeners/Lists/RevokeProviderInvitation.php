@@ -3,6 +3,7 @@
 namespace App\Listeners\Lists;
 
 use App\Domain\Lists\Events\MemberRemoved;
+use App\Domain\Lists\Invitations\AddressInvitationLock;
 use App\Models\ListMember;
 use BWH\Auth\OAuth\Invitations\ApplicationInvitationConflict;
 use BWH\Auth\OAuth\Invitations\ApplicationInvitationException;
@@ -10,6 +11,7 @@ use BWH\Auth\OAuth\Invitations\ApplicationInvitationNotFound;
 use BWH\Auth\OAuth\Invitations\ApplicationInvitationRateLimited;
 use BWH\Auth\OAuth\Invitations\ApplicationInvitations;
 use BWH\Auth\OAuth\Invitations\ApplicationInvitationUnavailable;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Support\Facades\Log;
@@ -25,7 +27,8 @@ use InvalidArgumentException;
  *
  * The provider's invitation admits the address, not a list, and the address can be pending on
  * other lists too (SendInvitation shares one invitation between them). While it is, the
- * invitation stays: revoking it would end theirs as well.
+ * invitation stays: revoking it would end theirs as well. That check and the revoke run under
+ * the address's AddressInvitationLock, which SendInvitation holds for its whole issue.
  */
 final class RevokeProviderInvitation implements ShouldQueue
 {
@@ -33,7 +36,10 @@ final class RevokeProviderInvitation implements ShouldQueue
 
     public int $tries = SendInvitation::ATTEMPTS;
 
-    public function __construct(private readonly ApplicationInvitations $invitations) {}
+    public function __construct(
+        private readonly ApplicationInvitations $invitations,
+        private readonly AddressInvitationLock $addressLock,
+    ) {}
 
     public function handle(MemberRemoved $event): void
     {
@@ -51,25 +57,48 @@ final class RevokeProviderInvitation implements ShouldQueue
             $member->forceFill(['provider_invitation_link' => null])->save();
         }
 
-        if (SendInvitation::pendingRowsOf($member->email)->whereKeyNot($member->id)->exists()) {
-            return;
-        }
-
         $actor = $event->remover->oauth_subject;
         if ($actor === null) {
             return;
         }
 
         try {
+            // The check and the revoke under the address lock: another list's resend of this same
+            // invitation either finished first (and its row is pending, so this stops) or waits
+            // until the revoke has landed (and then creates a new invitation).
+            $this->addressLock->hold($member->email, function () use ($member, $actor, $invitationId): void {
+                if (! SendInvitation::pendingRowsOf($member->email)->whereKeyNot($member->id)->exists()) {
+                    $this->revoke($member, $actor, $invitationId);
+                }
+            });
+        } catch (LockTimeoutException) {
+            if (! $this->retryLater(null)) {
+                Log::warning('invitations: revoke gave up waiting for the address', ['member_id' => $member->id]);
+            }
+        }
+    }
+
+    private function revoke(ListMember $member, string $actor, int $invitationId): void
+    {
+        try {
             $this->invitations->revoke($actor, $invitationId);
         } catch (ApplicationInvitationNotFound|ApplicationInvitationConflict) {
             // Already gone, or accepted (then sign-in binds nothing: the row is removed).
         } catch (ApplicationInvitationUnavailable|ApplicationInvitationRateLimited $busy) {
-            if ($this->attempts() < $this->tries) {
-                $this->release($busy->retryAfter ?? SendInvitation::BACKOFF[min($this->attempts(), count(SendInvitation::BACKOFF)) - 1]);
-            }
+            $this->retryLater($busy->retryAfter);
         } catch (ApplicationInvitationException|InvalidArgumentException $refused) {
             Log::warning('invitations: revoke refused', ['member_id' => $member->id, 'error' => $refused instanceof ApplicationInvitationException ? $refused->error->value : 'invalid_argument']);
         }
+    }
+
+    /** Release the job to try again; false once it has no attempts left. */
+    private function retryLater(?int $retryAfter): bool
+    {
+        if ($this->attempts() >= $this->tries) {
+            return false;
+        }
+        $this->release($retryAfter ?? SendInvitation::BACKOFF[min($this->attempts(), count(SendInvitation::BACKOFF)) - 1]);
+
+        return true;
     }
 }

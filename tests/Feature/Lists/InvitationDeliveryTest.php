@@ -6,9 +6,12 @@ use App\Domain\Lists\Actions\InviteMember;
 use App\Domain\Lists\Actions\ListMembers;
 use App\Domain\Lists\Actions\RemoveMember;
 use App\Domain\Lists\Actions\ResendInvitation;
+use App\Domain\Lists\Events\InvitationRequested;
 use App\Domain\Lists\Events\MemberRemoved;
+use App\Domain\Lists\Invitations\AddressInvitationLock;
 use App\Domain\Lists\Invitations\ProviderInvitationStatus;
 use App\Listeners\Lists\RevokeProviderInvitation;
+use App\Listeners\Lists\SendInvitation;
 use App\Mail\InvitationMail;
 use App\Models\ListMember;
 use App\Models\NotificationPreference;
@@ -42,6 +45,8 @@ final class InvitationDeliveryTest extends WiringTestCase
         parent::setUp();
         Mail::fake();
         $this->provider = FakeApplicationInvitations::swap($this->app);
+        // Another worker holding an address shows at once, not after the production wait.
+        $this->app->instance(AddressInvitationLock::class, new AddressInvitationLock(waitSeconds: 0));
         Event::listen(MessageLogged::class, function (MessageLogged $log): void {
             $this->logged[] = $log->message.' '.json_encode($log->context);
         });
@@ -352,6 +357,100 @@ final class InvitationDeliveryTest extends WiringTestCase
         $this->assertSame(2, $second->provider_invitation_id);
         $this->assertSame(ProviderInvitationStatus::Sent, $second->provider_invitation_status);
         $this->assertSame(1, $first->refresh()->provider_invitation_id, 'A removed row keeps the invitation it ended.');
+    }
+
+    public function test_a_resend_from_another_list_cannot_slip_in_between_a_revokes_check_and_its_call(): void
+    {
+        $first = $this->pendingRow(app(InviteMember::class)->handle($this->owner, $this->list, ['email' => 'pending@example.test']));
+        [$otherOwner, $otherList] = $this->otherList();
+        $second = null;
+        // The removal's revoke has found no other list waiting and is calling the provider when
+        // another owner invites the same address; that worker's issue would resend invitation 1.
+        $this->hookBefore('revoke', function () use ($otherOwner, $otherList, &$second): void {
+            $second = $this->pendingRow(app(InviteMember::class)->handle($otherOwner, $otherList, ['email' => 'pending@example.test']));
+        });
+
+        app(RemoveMember::class)->handle($this->owner, $first);
+
+        // It waited for the address instead of resending the invitation being revoked.
+        $this->assertInstanceOf(ListMember::class, $second);
+        $this->assertSame([], $this->provider->calls('resend'));
+        $this->assertSame('revoked', $this->provider->invitation(1)['status'] ?? null);
+        $second->refresh();
+        $this->assertSame(ProviderInvitationStatus::Retrying, $second->provider_invitation_status);
+        $this->assertSame('concurrent_invitation', $second->provider_invitation_error);
+
+        // Its retry finds invitation 1 revoked and creates the address a working one.
+        app(SendInvitation::class)->handle(new InvitationRequested($second, $otherList, $otherOwner));
+        $second->refresh();
+        $this->assertSame(2, $second->provider_invitation_id);
+        $this->assertSame(ProviderInvitationStatus::Sent, $second->provider_invitation_status);
+        $this->assertSame('pending', $this->provider->invitation(2)['status'] ?? null);
+    }
+
+    public function test_a_revoke_waits_while_another_worker_holds_the_address(): void
+    {
+        $row = $this->pendingRow(app(InviteMember::class)->handle($this->owner, $this->list, ['email' => 'pending@example.test']));
+        Event::fake([MemberRemoved::class]);
+        app(RemoveMember::class)->handle($this->owner, $row);
+        $removal = $this->removals()[0];
+
+        app(AddressInvitationLock::class)->hold('pending@example.test', fn () => app(RevokeProviderInvitation::class)->handle($removal));
+        $this->assertSame([], $this->provider->calls('revoke'));
+
+        // The released job's retry, once the address is free.
+        app(RevokeProviderInvitation::class)->handle($removal);
+        $this->provider->assertRevoked(1, actor: 'sub'.$this->owner->id);
+    }
+
+    /** Run $during once, just before the fake provider's next $operation call. */
+    private function hookBefore(string $operation, Closure $during): void
+    {
+        $this->app->instance(ApplicationInvitations::class, new class($this->provider, $operation, $during) implements ApplicationInvitations
+        {
+            private bool $ran = false;
+
+            public function __construct(private readonly ApplicationInvitations $inner, private readonly string $operation, private readonly Closure $during) {}
+
+            private function before(string $operation): void
+            {
+                if ($operation === $this->operation && ! $this->ran) {
+                    $this->ran = true;
+                    ($this->during)();
+                }
+            }
+
+            public function create(string $actorSubject, #[SensitiveParameter] string $email): IssuedInvitation
+            {
+                $this->before('create');
+
+                return $this->inner->create($actorSubject, $email);
+            }
+
+            public function resend(string $actorSubject, int $invitationId): IssuedInvitation
+            {
+                $this->before('resend');
+
+                return $this->inner->resend($actorSubject, $invitationId);
+            }
+
+            public function revoke(string $actorSubject, int $invitationId): RevokedInvitation
+            {
+                $this->before('revoke');
+
+                return $this->inner->revoke($actorSubject, $invitationId);
+            }
+
+            public function status(string $actorSubject, int $invitationId): InvitationStatus
+            {
+                return $this->inner->status($actorSubject, $invitationId);
+            }
+
+            public function authority(string $actorSubject): InviteAuthority
+            {
+                return $this->inner->authority($actorSubject);
+            }
+        });
     }
 
     /** @param  array<string, mixed>  $member */
