@@ -42,7 +42,6 @@ jobs:
               - 'scripts/dependencies/**'
               - 'tsconfig*.json'
               - 'vite.config.*'
-              - 'vite.sandbox.config.*'
               - 'jest.config.*'
               - '.oxlintrc.json'
               - 'resources/**'
@@ -62,10 +61,6 @@ jobs:
               - 'routes/**'
               - 'tests/**'
               - 'e2e/**'
-              # The execute_code sandbox runner the backend tests build and run.
-              - 'resources/sandbox/**'
-              - 'vite.sandbox.config.*'
-              - 'pnpm-lock.yaml'
               # tests/Unit/Deployment/CloudVendorProvenanceTest.php guards these.
               - 'scripts/cloud/**'
               - 'scripts/*.sh'
@@ -192,13 +187,6 @@ jobs:
       - name: Install dependencies
         timeout-minutes: 4
         run: composer install --no-interaction --prefer-dist
-
-      # MCP execute_code runs agent code in a node + QuickJS sandbox; its tests need the runner.
-      - name: Build the code sandbox
-        timeout-minutes: 4
-        run: |
-          pnpm install --frozen-lockfile
-          pnpm run build:sandbox
 
       - name: Prepare Laravel environment
         run: cp .env.example .env && php artisan key:generate --no-interaction --force
