@@ -249,7 +249,7 @@ include owner-setup tools. Start with `admin_users_search`, confirm the returned
 and use `admin_lists_list` / `admin_lists_get` to choose a list, or `admin_lists_create`
 to create one owned by that person. `admin_items_create`, `admin_items_update`,
 `admin_items_delete`, `admin_items_reorder` and `admin_lists_update` handle setup.
-`admin.members.list` (a read, so through `call_operation`) shows who is on a list the named person owns, with member ids and
+`admin_members_list` (a read, so through `call_operation`) shows who is on a list the named person owns, with member ids and
 roles; `admin_members_update` makes a member a co-owner or a guest (never refused because of
 claims, which would reveal them; the last owner cannot become a guest). The server operator can do the
 same from a shell with `php artisan lists:members {list} [show|invite|role]`, which runs

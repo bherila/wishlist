@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Support;
 
-use App\Api\V1\Mcp\CodeSandbox;
+use App\Api\V1\Mcp\CodeMode;
 use App\Domain\Lists\DuplicateCheck\AiSpendLedger;
 use Dotenv\Dotenv;
 use Illuminate\Support\Facades\DB;
@@ -112,8 +112,8 @@ final class DeploymentSettings
         $model = $provider !== null ? config('genai.providers.'.$provider.'.model') : null;
         $budget = (float) config('duplicate_check.monthly_budget_usd', 0);
         $mailbox = (bool) config('duplicate_check.mailbox') && (bool) config('genai.mcp.enabled');
-        $node = CodeSandbox::node();
-        $runner = is_file(CodeSandbox::runner());
+        $node = CodeMode::node();
+        $runner = CodeMode::runner() !== null;
 
         return [
             [
@@ -128,11 +128,12 @@ final class DeploymentSettings
             ],
             [
                 'name' => 'Agent code mode (execute_code)',
-                'status' => CodeSandbox::available() ? 'on' : 'off',
-                'detail' => ! CodeSandbox::enabled() ? 'Turned off (MCP_CODE_EXECUTION_ENABLED).' : implode(' ', [
-                    $node === null ? 'node was not found (MCP_CODE_NODE_BINARY).' : 'node at '.$node.'.',
-                    $runner ? 'The sandbox runner is built.' : 'The sandbox runner is missing: run pnpm run build.',
-                ]),
+                'status' => $runner ? 'on' : 'off',
+                'detail' => ! CodeMode::executionEnabled() ? 'Turned off (MCP_CODE_EXECUTION_ENABLED).' : match (true) {
+                    $node === null => 'node was not found (MCP_CODE_NODE_BINARY).',
+                    ! $runner => 'node at '.$node.'. The sandbox cannot start: check that proc_open is allowed.',
+                    default => 'node at '.$node.'.',
+                },
             ],
             [
                 'name' => 'MCP server',

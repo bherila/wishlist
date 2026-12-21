@@ -67,7 +67,7 @@ final class AdminSetupTest extends TestCase
         $this->authority = false;
         $tools = $this->rpc('tools/list')->json('result.tools');
         $this->assertStringNotContainsString('admin_', json_encode($tools, JSON_THROW_ON_ERROR));
-        $this->rpc('tools/call', ['name' => CodeMode::SEARCH, 'arguments' => ['query' => 'admin']])->assertJsonPath('result.structuredContent.total', 0);
+        $this->rpc('tools/call', ['name' => CodeMode::SEARCH, 'arguments' => ['query' => 'admin']])->assertJsonPath('result.structuredContent.operations', []);
         $this->withToken('test-token')->getJson('/api/v1/context')->assertOk()->assertDontSee('admin.');
         $this->withToken('test-token')->get('/api/v1/client.ts')->assertOk()->assertDontSee('admin.');
         $this->getJson('/api/openapi.json')->assertOk()->assertDontSee('/admin/');
@@ -183,9 +183,9 @@ final class AdminSetupTest extends TestCase
         $call = fn (string $tool, array $arguments) => $this->rpc('tools/call', ['name' => $tool, 'arguments' => ['user' => $f->owner->id, 'list' => $f->list->id] + $arguments]);
 
         // A read: reached through call_operation, as every read is in the core listing.
-        $listed = $this->rpc('tools/call', ['name' => CodeMode::CALL, 'arguments' => ['name' => 'admin.members.list', 'arguments' => ['user' => $f->owner->id, 'list' => $f->list->id]]]);
+        $listed = $this->rpc('tools/call', ['name' => CodeMode::CALL, 'arguments' => ['name' => 'admin_members_list', 'input' => ['user' => $f->owner->id, 'list' => $f->list->id]]]);
         $this->assertFalse((bool) $listed->json('result.isError'), json_encode($listed->json(), JSON_THROW_ON_ERROR));
-        $this->assertContains('pending@example.test', array_column((array) $listed->json('result.structuredContent.result'), 'email'));
+        $this->assertContains('pending@example.test', array_column((array) $listed->json('result.structuredContent.result.data'), 'email'));
 
         $call('admin_members_invite', ['emails' => ['co@example.test'], 'role' => 'owner'])->assertJsonPath('result.structuredContent.data.members.0.role', 'owner');
         $call('admin_members_update', ['member' => $f->pendingMember->id, 'role' => 'owner'])->assertJsonPath('result.structuredContent.data.role', 'owner');

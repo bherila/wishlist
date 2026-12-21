@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "dcac03a22fbc667ca1ca3ec04a5fd090",
+    "content-hash": "a48b3c1a376607c5ba89fd75cd96554c",
     "packages": [
         {
             "name": "aws/aws-crt-php",
@@ -227,20 +227,20 @@
         },
         {
             "name": "bherila/genai-laravel",
-            "version": "v0.4.1",
+            "version": "v0.4.2",
             "source": {
                 "type": "git",
                 "url": "https://github.com/bherila/genai-laravel.git",
-                "reference": "22f3b985039218b27436cbddccedd85e8f97a562"
+                "reference": "29b3e440d4e18587a677b50082968e720f4282aa"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/bherila/genai-laravel/zipball/22f3b985039218b27436cbddccedd85e8f97a562",
-                "reference": "22f3b985039218b27436cbddccedd85e8f97a562",
+                "url": "https://api.github.com/repos/bherila/genai-laravel/zipball/29b3e440d4e18587a677b50082968e720f4282aa",
+                "reference": "29b3e440d4e18587a677b50082968e720f4282aa",
                 "shasum": ""
             },
             "require": {
-                "bherila/mcp-laravel-bridge": "^0.7.0",
+                "bherila/mcp-laravel-bridge": "^0.7.0 || ^0.8.0",
                 "illuminate/contracts": "^13",
                 "illuminate/database": "^13",
                 "illuminate/filesystem": "^13",
@@ -307,23 +307,23 @@
             ],
             "support": {
                 "issues": "https://github.com/bherila/genai-laravel/issues",
-                "source": "https://github.com/bherila/genai-laravel/tree/v0.4.1"
+                "source": "https://github.com/bherila/genai-laravel/tree/v0.4.2"
             },
-            "time": "2026-12-08T19:49:51+00:00",
-            "published-time": "2026-12-09T06:14:26+00:00"
+            "time": "2026-12-21T08:44:34+00:00",
+            "published-time": "2026-12-21T08:47:09+00:00"
         },
         {
             "name": "bherila/mcp-laravel-bridge",
-            "version": "v0.7.0",
+            "version": "v0.8.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/bherila/mcp-laravel-bridge.git",
-                "reference": "b639371e03e5f13f0a4ef1c684cfd29585d4c8a7"
+                "reference": "8f04b70d3fe84c5e66f2cb41143c66dd60879fd5"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/bherila/mcp-laravel-bridge/zipball/b639371e03e5f13f0a4ef1c684cfd29585d4c8a7",
-                "reference": "b639371e03e5f13f0a4ef1c684cfd29585d4c8a7",
+                "url": "https://api.github.com/repos/bherila/mcp-laravel-bridge/zipball/8f04b70d3fe84c5e66f2cb41143c66dd60879fd5",
+                "reference": "8f04b70d3fe84c5e66f2cb41143c66dd60879fd5",
                 "shasum": ""
             },
             "require": {
@@ -333,7 +333,7 @@
                 "illuminate/routing": "^12.0 || ^13.0",
                 "illuminate/support": "^12.0 || ^13.0",
                 "mcp/sdk": "^0.10.0",
-                "php": ">=8.3 <8.6",
+                "php": "^8.3",
                 "psr/log": "^3.0",
                 "symfony/psr-http-message-bridge": "^7.2 || ^8.0"
             },
@@ -354,10 +354,10 @@
             "description": "Shared MCP-over-REST infrastructure for Laravel applications.",
             "support": {
                 "issues": "https://github.com/bherila/mcp-laravel-bridge/issues",
-                "source": "https://github.com/bherila/mcp-laravel-bridge/tree/v0.7.0"
+                "source": "https://github.com/bherila/mcp-laravel-bridge/tree/v0.8.0"
             },
-            "time": "2026-11-30T20:52:41+00:00",
-            "published-time": "2026-11-30T20:53:31+00:00"
+            "time": "2026-12-21T07:57:55+00:00",
+            "published-time": "2026-12-21T07:58:42+00:00"
         },
         {
             "name": "brick/math",
@@ -4684,16 +4684,16 @@
         },
         {
             "name": "phpseclib/phpseclib",
-            "version": "4.0.4",
+            "version": "4.0.5",
             "source": {
                 "type": "git",
                 "url": "https://github.com/phpseclib/phpseclib.git",
-                "reference": "44303c95a83b6071229cdea56cdcd52712730476"
+                "reference": "1b897b63639864ddc5506a806cb81162b16f7bef"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/phpseclib/phpseclib/zipball/44303c95a83b6071229cdea56cdcd52712730476",
-                "reference": "44303c95a83b6071229cdea56cdcd52712730476",
+                "url": "https://api.github.com/repos/phpseclib/phpseclib/zipball/1b897b63639864ddc5506a806cb81162b16f7bef",
+                "reference": "1b897b63639864ddc5506a806cb81162b16f7bef",
                 "shasum": ""
             },
             "require": {
@@ -4702,18 +4702,19 @@
                 "symfony/polyfill-php82": "^1.26"
             },
             "require-dev": {
-                "brianium/paratest": "7.27.5",
+                "brianium/paratest": "7.31.0",
                 "ext-xml": "*",
                 "php-parallel-lint/php-parallel-lint": "1.4.0",
-                "phpunit/phpunit": "13.4.6",
-                "squizlabs/php_codesniffer": "4.0.4",
-                "vimeo/psalm": "7.6.0"
+                "phpstan/phpstan": "2.4.0",
+                "phpstan/phpstan-phpunit": "2.1.11",
+                "phpunit/phpunit": "13.5.2",
+                "squizlabs/php_codesniffer": "4.0.4"
             },
             "suggest": {
                 "ext-dom": "Install the DOM extension to load XML formatted public keys.",
                 "ext-gmp": "Install the GMP (GNU Multiple Precision) extension in order to speed up arbitrary precision integer arithmetic operations.",
-                "ext-libsodium": "SSH2/SFTP can make use of some algorithms provided by the libsodium-php extension.",
-                "ext-openssl": "Install the OpenSSL extension in order to speed up a wide variety of cryptographic operations."
+                "ext-openssl": "Install the OpenSSL extension in order to speed up a wide variety of cryptographic operations.",
+                "ext-sodium": "SSH2/SFTP can make use of some algorithms provided by the libsodium-php extension."
             },
             "type": "library",
             "autoload": {
@@ -4780,7 +4781,7 @@
             ],
             "support": {
                 "issues": "https://github.com/phpseclib/phpseclib/issues",
-                "source": "https://github.com/phpseclib/phpseclib/tree/4.0.4"
+                "source": "https://github.com/phpseclib/phpseclib/tree/4.0.5"
             },
             "funding": [
                 {
@@ -4796,8 +4797,8 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-11-20T07:41:04+00:00",
-            "published-time": "2026-11-20T07:46:17+00:00"
+            "time": "2026-12-21T05:14:19+00:00",
+            "published-time": "2026-12-21T05:21:03+00:00"
         },
         {
             "name": "phpstan/phpdoc-parser",

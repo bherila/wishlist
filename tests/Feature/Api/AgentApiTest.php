@@ -414,21 +414,22 @@ final class AgentApiTest extends TestCase
     }
 
     #[Test]
-    public function search_operations_returns_typescript_declarations(): void
+    public function search_operations_finds_reads_and_returns_their_schemas_by_name(): void
     {
         Passport::actingAs(User::factory()->create(), [Scopes::MCP_USE, 'lists:read', 'lists:write']);
 
-        $response = $this->tool(CodeMode::SEARCH, ['query' => 'list', 'limit' => CodeMode::MAX_LIMIT]);
-        $response->assertJsonPath('result.isError', false)->assertJsonPath('result.structuredContent.listing', 'core');
-        $found = array_column((array) $response->json('result.structuredContent.operations'), null, 'name');
+        $response = $this->tool(CodeMode::SEARCH, ['query' => 'list']);
+        $response->assertJsonPath('result.isError', false);
+        $found = array_column((array) $response->json('result.structuredContent.operations'), 'name');
+        $this->assertContains('lists_get', $found);
+        $this->assertNotContains('lists_create', $found, 'A write is found as its own tool.');
+        $this->assertNotContains('notifications_preferences_get', array_column((array) $this->tool(CodeMode::SEARCH)
+            ->json('result.structuredContent.operations'), 'name'), 'Only reads this credential can use are found.');
 
-        $this->assertSame('call_operation', $found['lists.get']['call']);
-        $this->assertSame('tool', $found['lists.create']['call']);
-        $this->assertSame('write', $found['lists.create']['effect']);
-        $this->assertStringContainsString('lists_get(input: {', $found['lists.get']['typescript']);
-        $this->assertStringContainsString('list: string;', $found['lists.get']['typescript']);
-        $this->assertStringContainsString('): Promise<{', $found['lists.get']['typescript']);
-        $this->assertArrayNotHasKey('claims.claim', $found, 'Only operations this credential can use are found.');
+        $this->tool(CodeMode::SEARCH, ['name' => 'lists_get'])
+            ->assertJsonCount(1, 'result.structuredContent.operations')
+            ->assertJsonPath('result.structuredContent.operations.0.inputSchema.required', ['list'])
+            ->assertJsonPath('result.structuredContent.operations.0.outputSchema.required', ['data']);
     }
 
     #[Test]
@@ -436,27 +437,48 @@ final class AgentApiTest extends TestCase
     {
         Passport::actingAs(User::factory()->create(), [Scopes::MCP_USE, 'lists:read', 'lists:write']);
 
-        $this->tool(CodeMode::CALL, ['name' => 'lists.create', 'arguments' => ['title' => 'X', 'occasion' => 'other']])
+        $this->tool(CodeMode::CALL, ['name' => 'lists_create', 'input' => ['title' => 'X', 'occasion' => 'other']])
             ->assertJsonPath('result.isError', true)
-            ->assertJsonPath('result.content.0.text', 'lists.create changes data, so it is not run through call_operation. Call the lists_create tool itself, so your client can confirm it.');
+            ->assertJsonPath('result.structuredContent', ['error' => 'unknown_operation']);
+        $this->assertDatabaseMissing('wish_lists', ['title' => 'X']);
     }
 
     #[Test]
-    public function call_operation_runs_a_read_through_its_route_with_field_selection(): void
+    public function call_operation_runs_a_read_through_its_route_and_explains_a_refusal(): void
     {
         Passport::actingAs(User::factory()->create(['email' => 'fields@example.test']), [Scopes::MCP_USE, 'lists:read']);
 
-        $this->tool(CodeMode::CALL, ['name' => 'context.get', 'fields' => ['via', 'nope']])
+        $this->tool(CodeMode::CALL, ['name' => 'context_get'])
             ->assertJsonPath('result.isError', false)
-            ->assertJsonPath('result.structuredContent.result', ['via' => 'mcp'])
-            ->assertJsonPath('result.structuredContent.missing_fields', ['nope']);
+            ->assertJsonPath('result.structuredContent.result.data.via', 'mcp')
+            ->assertJsonPath('result.structuredContent.result.data.user.email', 'fields@example.test');
 
         // Withheld operations are not reachable by name.
-        $this->tool(CodeMode::CALL, ['name' => 'notifications.preferences.get'])->assertJsonPath('result.isError', true);
-        // A list the caller is not on is simply not found.
-        $this->tool(CodeMode::CALL, ['name' => 'lists.get', 'arguments' => ['list' => '01ARZ3NDEKTSV4RRFFQ69G5FAV']])
+        $this->tool(CodeMode::CALL, ['name' => 'notifications_preferences_get'])
             ->assertJsonPath('result.isError', true)
-            ->assertJsonPath('result.content.0.text', 'Not found.');
+            ->assertJsonPath('result.structuredContent', ['error' => 'unknown_operation']);
+        // A list the caller is not on is simply not found.
+        $this->tool(CodeMode::CALL, ['name' => 'lists_get', 'input' => ['list' => '01ARZ3NDEKTSV4RRFFQ69G5FAV']])
+            ->assertJsonPath('result.isError', true)
+            ->assertJsonPath('result.structuredContent', ['error' => 'read_failed', 'detail' => 'Not found.']);
+        // A missing argument is named.
+        $missing = $this->tool(CodeMode::CALL, ['name' => 'lists_get', 'input' => (object) []])
+            ->assertJsonPath('result.structuredContent.error', 'invalid_input');
+        $this->assertStringContainsString('list', (string) $missing->json('result.structuredContent.detail'));
+    }
+
+    #[Test]
+    public function full_listing_also_lists_every_read_as_its_own_tool(): void
+    {
+        config(['agent_api.tool_listing' => 'full']);
+        Passport::actingAs(User::factory()->create(), [Scopes::MCP_USE, 'lists:read']);
+
+        $names = array_column((array) $this->mcp('tools/list')->assertOk()->json('result.tools'), 'name');
+
+        foreach (['context_get', 'lists_get', 'lists_list', CodeMode::SEARCH, CodeMode::CALL] as $name) {
+            $this->assertContains($name, $names);
+        }
+        $this->assertSame($names, array_unique($names));
     }
 
     #[Test]
