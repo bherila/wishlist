@@ -33,6 +33,12 @@ return [
         'key' => env('BREVO_API_KEY'),
     ],
 
+    // A self-hosted mailerr server, and this application's own key on it.
+    'mailerr' => [
+        'url' => env('MAILERR_URL'),
+        'key' => env('MAILERR_API_KEY'),
+    ],
+
     'slack' => [
         'notifications' => [
             'bot_user_oauth_token' => env('SLACK_BOT_USER_OAUTH_TOKEN'),

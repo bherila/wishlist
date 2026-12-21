@@ -63,6 +63,13 @@ return [
             'queues_delivery' => true,
         ],
 
+        // A self-hosted mailerr server (App\Mail\MailerrTransport), which also has a queue of
+        // its own.
+        'mailerr' => [
+            'transport' => 'mailerr',
+            'queues_delivery' => true,
+        ],
+
         'postmark' => [
             'transport' => 'postmark',
             // 'message_stream_id' => env('POSTMARK_MESSAGE_STREAM_ID'),

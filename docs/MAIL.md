@@ -12,6 +12,7 @@ nothing in application code names a provider.
 | `array` | Tests (`.env.testing`). | none |
 | `smtp` | The hosting account's own mail server, or any SMTP relay. | `MAIL_HOST`, `MAIL_PORT`, `MAIL_SCHEME`, `MAIL_USERNAME`, `MAIL_PASSWORD` |
 | `brevo` | Brevo's HTTP API (`symfony/brevo-mailer`, registered in `App\Mail\MailTransports`). | `BREVO_API_KEY` |
+| `mailerr` | A self-hosted [mailerr](https://github.com/bherila/mailerr) server's HTTP API (`App\Mail\MailerrTransport`). | `MAILERR_URL` (`https://`, except for a server on the same machine), `MAILERR_API_KEY` |
 | `ses` | Amazon SES through its v2 API, using the AWS SDK the application already has for S3. | `SES_ACCESS_KEY_ID`, `SES_SECRET_ACCESS_KEY`, `SES_REGION`, each falling back to the `AWS_*` key |
 
 Every sender also needs `MAIL_FROM_ADDRESS` (and `MAIL_FROM_NAME`) on a domain it is allowed
@@ -26,11 +27,15 @@ to send for. `deploy.yml` refuses to deploy without `MAIL_MAILER` and `MAIL_FROM
   `ses:SendRawEmail` (`SES_*`), rather than the S3 user. For Brevo, an API key used by this
   application alone, so it can be revoked without touching anything else.
 - **Send through `App\Mail\Outbound::send()`**, never `Mail::` directly (a test enforces it).
-  A mailer marked `queues_delivery` in `config/mail.php` (Brevo) is handed each message at
+  A mailer marked `queues_delivery` in `config/mail.php` (Brevo, mailerr) is handed each message at
   once, because the provider queues and retries delivery itself; a refusal or outage falls
   back to the queue, so mail is delayed, not lost. Any other mailer is queued, which keeps a
   slow server out of the request; the deployed queue worker (a line in the host's crontab,
   paused and resumed by `deploy.yml`) sends it within the minute.
+- **mailerr sends a message once** even if its answer is lost and the application asks again:
+  the transport's idempotency key comes from the `Message-ID` and the recipients. Mail without
+  a fixed `Message-ID` gets a new one when the queue builds it again, so there a duplicate is
+  still possible, as with any provider.
 - **Throttle every route that sends mail** with a dedicated named limiter (AGENTS.md, Security
   invariants). Invitations especially: each one emails an address someone else typed.
 - **Failover** is a mailer too: point `MAIL_MAILER=failover` at a list such as
