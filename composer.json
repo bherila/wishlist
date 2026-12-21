@@ -12,7 +12,7 @@
         "php": "^8.5",
         "bherila/auth-laravel": "^0.34.7",
         "bherila/genai-laravel": "^0.4.1",
-        "bherila/mcp-laravel-bridge": "0.8.0 as 0.7.99",
+        "bherila/mcp-laravel-bridge": "^0.8.0",
         "erusev/parsedown": "^1.8",
         "laravel/framework": "^13.46.0",
         "laravel/passport": "^13.13",

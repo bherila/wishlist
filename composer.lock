@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "dca1eae711b8287c0fd2cde9a5ff2925",
+    "content-hash": "a48b3c1a376607c5ba89fd75cd96554c",
     "packages": [
         {
             "name": "aws/aws-crt-php",
@@ -227,20 +227,20 @@
         },
         {
             "name": "bherila/genai-laravel",
-            "version": "v0.4.1",
+            "version": "v0.4.2",
             "source": {
                 "type": "git",
                 "url": "https://github.com/bherila/genai-laravel.git",
-                "reference": "22f3b985039218b27436cbddccedd85e8f97a562"
+                "reference": "29b3e440d4e18587a677b50082968e720f4282aa"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/bherila/genai-laravel/zipball/22f3b985039218b27436cbddccedd85e8f97a562",
-                "reference": "22f3b985039218b27436cbddccedd85e8f97a562",
+                "url": "https://api.github.com/repos/bherila/genai-laravel/zipball/29b3e440d4e18587a677b50082968e720f4282aa",
+                "reference": "29b3e440d4e18587a677b50082968e720f4282aa",
                 "shasum": ""
             },
             "require": {
-                "bherila/mcp-laravel-bridge": "^0.7.0",
+                "bherila/mcp-laravel-bridge": "^0.7.0 || ^0.8.0",
                 "illuminate/contracts": "^13",
                 "illuminate/database": "^13",
                 "illuminate/filesystem": "^13",
@@ -307,10 +307,10 @@
             ],
             "support": {
                 "issues": "https://github.com/bherila/genai-laravel/issues",
-                "source": "https://github.com/bherila/genai-laravel/tree/v0.4.1"
+                "source": "https://github.com/bherila/genai-laravel/tree/v0.4.2"
             },
-            "time": "2026-12-08T19:49:51+00:00",
-            "published-time": "2026-12-09T06:14:26+00:00"
+            "time": "2026-12-21T08:44:34+00:00",
+            "published-time": "2026-12-21T08:47:09+00:00"
         },
         {
             "name": "bherila/mcp-laravel-bridge",
@@ -13812,14 +13812,7 @@
             "published-time": "2024-10-20T05:09:39+00:00"
         }
     ],
-    "aliases": [
-        {
-            "package": "bherila/mcp-laravel-bridge",
-            "version": "0.8.0.0",
-            "alias": "0.7.99",
-            "alias_normalized": "0.7.99.0"
-        }
-    ],
+    "aliases": [],
     "minimum-stability": "stable",
     "stability-flags": {},
     "prefer-stable": true,
