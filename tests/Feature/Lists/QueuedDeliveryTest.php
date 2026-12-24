@@ -117,7 +117,7 @@ final class QueuedDeliveryTest extends WiringTestCase
     private function decideRecipients(): void
     {
         $this->assertSame(1, Queue::size());
-        $this->assertSame(0, Artisan::call('queue:work', ['--once' => true, '--sleep' => 0]));
+        $this->work(['--once' => true]);
         $this->assertGreaterThan(0, Queue::size());
         $this->assertCount(0, $this->sent()->messages());
         $this->assertSame([], $this->push->sent);
@@ -126,13 +126,20 @@ final class QueuedDeliveryTest extends WiringTestCase
     /** @return list<string> who was emailed once the queue is empty, in order */
     private function mailed(): array
     {
-        $this->assertSame(0, Artisan::call('queue:work', ['--stop-when-empty' => true, '--sleep' => 0]));
+        $this->work(['--stop-when-empty' => true]);
         $this->assertSame(0, Queue::size());
         $this->assertDatabaseCount('failed_jobs', 0);
         $to = $this->sent()->messages()->flatMap(fn ($m): array => array_map(fn (Address $a): string => $a->getAddress(), $m->getEnvelope()->getRecipients()))->all();
         sort($to);
 
         return $to;
+    }
+
+    /** @param  array<string, bool>  $options */
+    private function work(array $options): void
+    {
+        // The suite runs in one process, which can be past the worker's default memory limit.
+        $this->assertSame(0, Artisan::call('queue:work', [...$options, '--sleep' => 0, '--memory' => 2048]));
     }
 
     private function sent(): ArrayTransport
