@@ -5,7 +5,6 @@ namespace App\Listeners\Lists;
 use App\Domain\Lists\AudiencePushPolicy;
 use App\Domain\Lists\Events\InvitationRequested;
 use App\Domain\Lists\Events\MemberRemoved;
-use App\Domain\Lists\Invitations\AddressInvitationLock;
 use App\Domain\Lists\Invitations\ProviderInvitationStatus;
 use App\Domain\Lists\MessageAudience;
 use App\Domain\Lists\Occasion;
@@ -19,13 +18,9 @@ use App\Models\User;
 use App\Models\WishList;
 use App\Push\NotificationType;
 use App\Push\SendsPush;
-use BWH\Auth\OAuth\Invitations\ApplicationInvitationConflict;
+use BWH\Auth\OAuth\Invitations\AddressInvitations;
 use BWH\Auth\OAuth\Invitations\ApplicationInvitationError;
 use BWH\Auth\OAuth\Invitations\ApplicationInvitationException;
-use BWH\Auth\OAuth\Invitations\ApplicationInvitationNotFound;
-use BWH\Auth\OAuth\Invitations\ApplicationInvitationRateLimited;
-use BWH\Auth\OAuth\Invitations\ApplicationInvitations;
-use BWH\Auth\OAuth\Invitations\ApplicationInvitationUnavailable;
 use BWH\Auth\OAuth\Invitations\IssuedInvitation;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -51,10 +46,10 @@ use InvalidArgumentException;
  *
  * The provider keeps one pending invitation per address, and a create supersedes it, while the
  * same address can be pending on several lists here. So the invitation belongs to the address:
- * `issue()` resends the address's newest invitation (from any of its rows) before it creates one,
+ * `issueAndStore()` resends the address's newest invitation (from any of its rows) before it creates one,
  * and the result is written to every pending row of that address. The link is stored only on rows
  * whose inviter asked for this one; an older copy elsewhere stopped working when it was reissued.
- * All of it runs under the address's AddressInvitationLock, which a revoke also takes, so a revoke
+ * All of it runs under the address's lock (AddressInvitations), which a revoke also takes, so a revoke
  * never lands between this resend and the rows that share it; a worker that cannot get the lock in
  * time is `retrying` like a busy provider.
  *
@@ -67,17 +62,14 @@ final class SendInvitation implements ShouldQueue
 {
     use InteractsWithQueue;
 
-    /** Attempts against an unavailable provider, `BACKOFF` seconds apart. */
+    /** Attempts against an unavailable provider, `AddressInvitations::RETRY_DELAYS` apart. */
     public const ATTEMPTS = 4;
-
-    public const BACKOFF = [60, 300, 900];
 
     public int $tries = self::ATTEMPTS;
 
     public function __construct(
-        private readonly ApplicationInvitations $invitations,
+        private readonly AddressInvitations $invitations,
         private readonly SendsPush $push,
-        private readonly AddressInvitationLock $addressLock,
     ) {}
 
     public function handle(InvitationRequested $event): void
@@ -131,9 +123,9 @@ final class SendInvitation implements ShouldQueue
         try {
             // Held from reading the address's newest invitation to sharing the result, so a
             // revoke (or another list's issue) for the same address cannot land in between.
-            $removed = $this->addressLock->hold($member->email, fn (): ?ListMember => $this->issueAndStore($member, $inviter, $actorSubject));
-        } catch (LockTimeoutException) {
-            $this->retryLater($member, ApplicationInvitationError::ConcurrentInvitation->value, null);
+            $removed = $this->invitations->exclusively($member->email, fn (): ?ListMember => $this->issueAndStore($member, $inviter, $actorSubject));
+        } catch (LockTimeoutException $busy) {
+            $this->retryLater($member, $busy);
 
             return;
         }
@@ -152,15 +144,20 @@ final class SendInvitation implements ShouldQueue
      */
     private function issueAndStore(ListMember $member, User $inviter, string $actorSubject): ?ListMember
     {
-        try {
-            $issued = $this->issue($member, $actorSubject);
-        } catch (ApplicationInvitationUnavailable|ApplicationInvitationRateLimited|ApplicationInvitationConflict $busy) {
-            $this->retryLater($member, $busy->error->value, $busy->retryAfter);
+        // The newest invitation any row of the address holds is the only one that can still be
+        // pending (a create supersedes the ones before it), whichever list or inviter asked for it.
+        $newest = ListMember::query()->where('email', $member->email)->whereNull('user_id')->max('provider_invitation_id');
 
-            return null;
-        } catch (ApplicationInvitationException $refused) {
-            $this->record($member, ProviderInvitationStatus::Failed, $refused->error->value);
-            Log::warning('invitations: provider refused', ['member_id' => $member->id, 'error' => $refused->error->value]);
+        try {
+            $issued = $this->invitations->send($actorSubject, $member->email, $newest === null ? null : (int) $newest);
+        } catch (ApplicationInvitationException $failure) {
+            if (AddressInvitations::retryDelay($failure, $this->attempts()) !== null) {
+                $this->retryLater($member, $failure);
+
+                return null;
+            }
+            $this->record($member, ProviderInvitationStatus::Failed, $failure->error->value);
+            Log::warning('invitations: provider refused', ['member_id' => $member->id, 'error' => $failure->error->value]);
 
             return null;
         } catch (InvalidArgumentException) {
@@ -173,13 +170,14 @@ final class SendInvitation implements ShouldQueue
     }
 
     /** The provider (or another worker on the same address) is busy: try again, then give up. */
-    private function retryLater(ListMember $member, string $error, ?int $retryAfter): void
+    private function retryLater(ListMember $member, LockTimeoutException|ApplicationInvitationException $busy): void
     {
         $retry = $this->attempts() < self::ATTEMPTS;
+        $error = $busy instanceof ApplicationInvitationException ? $busy->error->value : ApplicationInvitationError::ConcurrentInvitation->value;
         $this->record($member, $retry ? ProviderInvitationStatus::Retrying : ProviderInvitationStatus::Failed, $error);
         Log::warning('invitations: provider unavailable', ['member_id' => $member->id, 'error' => $error, 'will_retry' => $retry]);
         if ($retry) {
-            $this->release($retryAfter ?? self::BACKOFF[min($this->attempts(), count(self::BACKOFF)) - 1]);
+            $this->release(AddressInvitations::retryDelay($busy, $this->attempts()));
         }
     }
 
@@ -224,31 +222,6 @@ final class SendInvitation implements ShouldQueue
 
             return $stillWanted ? null : $row;
         });
-    }
-
-    /**
-     * Resend the address's pending invitation when there is one, else create one. The newest
-     * invitation any row of the address holds is the only one that can still be pending (a create
-     * supersedes the ones before it), whichever list or inviter it was asked for.
-     */
-    private function issue(ListMember $member, string $actorSubject): IssuedInvitation
-    {
-        $invitationId = ListMember::query()
-            ->where('email', $member->email)
-            ->whereNull('user_id')
-            ->max('provider_invitation_id');
-        if ($invitationId !== null) {
-            try {
-                return $this->invitations->resend($actorSubject, (int) $invitationId);
-            } catch (ApplicationInvitationNotFound|ApplicationInvitationConflict $gone) {
-                // Revoked, accepted elsewhere, or unknown: a new invitation supersedes it.
-                if ($gone->error === ApplicationInvitationError::ConcurrentInvitation) {
-                    throw $gone;
-                }
-            }
-        }
-
-        return $this->invitations->create($actorSubject, $member->email);
     }
 
     /**

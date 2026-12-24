@@ -130,6 +130,8 @@ Both the list and the card share `ListBase`:
 
 The invite dialog shows each status with Resend and Remove. For a pending sign-up it also reads `GET /lists/{list}/members/{member}/invitation` (session only, not an API operation) for the delivery state, and offers **Copy sign-up link** only when that route returned the link, which it does for the owner whose request produced it and no one else.
 
+**Sharing by link.** An owner can also make a link (`App\Domain\Lists\Invitations\ListLinks`, table `list_links`) and send it themselves. It brings one person onto the list as a guest, whoever uses it first; co-owners are invited by email only, since a link can be passed on. `/join/{code}` shows the inviter's name and the list's title. Someone with an account joins there, and someone new signs up at the identity provider and is on the list when they first sign in. The routes are session only, and only the owner who made a link sees its address. It counts against the same daily limits as an email invitation.
+
 `email` is shown to owners, and to each member for their own row. For other viewers it is null.
 
 ### Invite suggestion (`SuggestInvitees`)

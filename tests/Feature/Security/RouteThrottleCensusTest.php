@@ -85,6 +85,11 @@ final class RouteThrottleCensusTest extends TestCase
         'mail.unsubscribe.show' => 'mail-unsubscribe',
         'mail.unsubscribe' => 'mail-unsubscribe',
         'members.invitation.show' => 'invitation-links',
+        'lists.links.index' => 'invitation-links',
+        'lists.links.store' => 'list-links',
+        'lists.links.destroy' => 'list-links',
+        'join' => 'join',
+        'join.store' => 'join',
         'inbound-mail.brevo' => 'inbound-mail-brevo',
     ];
 

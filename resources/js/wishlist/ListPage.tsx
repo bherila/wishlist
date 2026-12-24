@@ -69,6 +69,9 @@ export function ListPage({ listId, me }: ListPageProps) {
       resend: (m) => api.resendInvite(listId, m.id),
       remove: (m) => api.removeMember(listId, m.id),
       invitation: (m) => api.memberInvitation(listId, m.id),
+      links: () => api.listLinks(listId),
+      makeLink: (label) => api.makeListLink(listId, label),
+      cancelLink: (link) => api.cancelListLink(listId, link.id),
     }),
     [listId],
   );

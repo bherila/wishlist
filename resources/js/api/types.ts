@@ -410,6 +410,15 @@ export interface MemberInvitation {
   link: string | null;
 }
 
+/** A link an owner shares themselves. Not an API operation. `url` is null once used, and for other owners. */
+export interface ListLink {
+  id: number;
+  url: string | null;
+  label: string | null;
+  used: boolean;
+  expires_at: string;
+}
+
 /** Why `members.invite` did not invite an address. */
 export type InviteFailureCode = 'already_member' | 'invalid' | 'rate_limited';
 

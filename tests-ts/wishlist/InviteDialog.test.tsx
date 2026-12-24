@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
-import type { InviteResult, Member, MemberInvitation } from '@/api/types';
+import type { InviteResult, ListLink, Member, MemberInvitation } from '@/api/types';
 import { ApiError } from '@/fetchWrapper';
 import { type InviteClient, InviteDialog } from '@/wishlist/InviteDialog';
 
@@ -12,6 +12,9 @@ function client(invite: InviteClient['invite']): InviteClient {
     resend: jest.fn(),
     remove: jest.fn(),
     invitation: jest.fn(),
+    links: jest.fn(() => Promise.resolve([])),
+    makeLink: jest.fn(),
+    cancelLink: jest.fn(),
   };
 }
 
@@ -101,6 +104,9 @@ describe('InviteDialog member list', () => {
       resend: jest.fn(() => Promise.resolve({})),
       remove: jest.fn(() => Promise.resolve(null)),
       invitation: jest.fn((m: Member) => Promise.resolve(invitations[Number(m.id)] ?? invitation(Number(m.id), 'sent'))),
+      links: jest.fn(() => Promise.resolve([])),
+      makeLink: jest.fn(),
+      cancelLink: jest.fn(),
     };
   }
 
@@ -185,5 +191,55 @@ describe('InviteDialog member list', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Resend/ }));
     expect(await screen.findByRole('alert')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Sent again/ })).toBeNull();
+  });
+});
+
+describe('InviteLinks', () => {
+  const url = 'https://lists.example.test/join/ABCD-EFGH';
+  const link = (id: number, extra: Partial<ListLink> = {}): ListLink => ({ id, url, label: null, used: false, expires_at: '2027-01-06T12:00:00+00:00', ...extra });
+
+  it('makes a link, copies it, and cancels it', async () => {
+    let links: ListLink[] = [];
+    const c: InviteClient = {
+      ...client(jest.fn()),
+      links: jest.fn(() => Promise.resolve(links)),
+      makeLink: jest.fn((label: string | null) => {
+        links = [link(1, { label })];
+        return Promise.resolve();
+      }),
+      cancelLink: jest.fn(() => {
+        links = [];
+        return Promise.resolve();
+      }),
+    };
+    const writeText = jest.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('no'));
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    render(<InviteDialog open onOpenChange={jest.fn()} listTitle='Wedding' client={c} />);
+
+    fireEvent.change(screen.getByLabelText(/Who is it for/), { target: { value: ' Kath ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Make a link' }));
+    expect(await screen.findByLabelText('Link for Kath')).toHaveValue(url);
+    expect(c.makeLink).toHaveBeenCalledWith('Kath');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Copy Link for Kath' }));
+    await screen.findByText('Copied.');
+    expect(writeText).toHaveBeenCalledWith(url);
+    fireEvent.click(screen.getByRole('button', { name: 'Copy Link for Kath' }));
+    await screen.findByText('Could not copy the link. Select it and copy it yourself.');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel Link for Kath' }));
+    await screen.findByText('The link no longer works.');
+    expect(screen.queryByLabelText('Link for Kath')).toBeNull();
+  });
+
+  it('offers no address for a used link or one another owner made', async () => {
+    const c = { ...client(jest.fn()), links: jest.fn(() => Promise.resolve([link(1, { label: 'Ann', url: null, used: true }), link(2, { label: 'Bo', url: null })])) };
+    render(<InviteDialog open onOpenChange={jest.fn()} listTitle='Wedding' client={c} />);
+
+    const list = await screen.findByRole('list', { name: 'Links' });
+    expect(list).toHaveTextContent('Used, but they have not opened the list yet');
+    expect(list).toHaveTextContent('made by another owner');
+    expect(within(list).queryByRole('button', { name: /^Copy/ })).toBeNull();
+    expect(within(list).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Cancel Link for Bo']);
   });
 });

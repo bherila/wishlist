@@ -8,6 +8,7 @@ use App\Domain\Lists\Actions\UpdateGift;
 use App\Domain\Lists\Actions\UpdateItem;
 use App\Domain\Lists\Events\InvitationRequested;
 use App\Domain\Lists\Events\MessagePosted;
+use App\Domain\Lists\Invitations\ListLinks;
 use App\Domain\Lists\Invitations\ProviderInvitationStatus;
 use App\Domain\Lists\ListViewer;
 use App\Domain\Lists\Mail\ListThreads;
@@ -23,6 +24,7 @@ use App\Mail\HeldReplyMail;
 use App\Mail\NewItemsMail;
 use App\Models\InboundEmail;
 use App\Models\ItemMessage;
+use App\Models\ListLink;
 use App\Models\ListMember;
 use App\Models\NotificationPreference;
 use App\Models\WishList;
@@ -30,6 +32,7 @@ use App\Support\InboundMail\InboundMessage;
 use App\Support\InboundMail\InboundPipeline;
 use App\Support\InboundMail\ReplyAddress;
 use App\Support\Mail\Audience;
+use BWH\Auth\Testing\FakeApplicationInviteLinks;
 use Illuminate\Support\Facades\URL;
 use Tests\Support\FakeModel;
 use Tests\Support\OwnerSurfaces\CensusFixture as F;
@@ -90,6 +93,19 @@ final class WiringSurfaces implements SurfaceRegistrations
 
                 return $t->actingAs($f->owner)->getJson('/lists/'.$f->list->id.'/members/'.$f->pendingMember->id.'/invitation');
             }, ['pending_signup', 'census-link']),
+            'route:lists.links.index' => OwnerSurface::probe(function (F $f, TestCase $t) {
+                self::link($f);
+
+                return $t->actingAs($f->owner)->getJson('/lists/'.$f->list->id.'/links');
+            }, ['For Aunt Census']),
+            'route:lists.links.store' => OwnerSurface::probe(function (F $f, TestCase $t) {
+                self::linkProvider($f);
+
+                return $t->actingAs($f->owner)->postJson('/lists/'.$f->list->id.'/links', ['label' => 'For Aunt Census']);
+            }, ['For Aunt Census']),
+            'route:lists.links.destroy' => OwnerSurface::exempt('Cancels a link the owner can see; answers with no content.'),
+            'route:join' => OwnerSurface::probe(fn (F $f, TestCase $t) => $t->actingAs($f->owner)->get('/join/'.self::link($f)->code)),
+            'route:join.store' => OwnerSurface::probe(fn (F $f, TestCase $t) => $t->actingAs($f->owner)->post('/join/'.self::link($f)->code)),
 
             'listener:App\Listeners\Lists\SendMessageNotifications' => OwnerSurface::probe(fn (F $f) => self::replayMessages($f), [F::CANARY_QUESTION]),
             'push:App\Domain\Lists\Push\MessagePush' => OwnerSurface::probe(fn (F $f) => self::replayMessages($f)['push'], [F::CANARY_QUESTION]),
@@ -231,5 +247,19 @@ final class WiringSurfaces implements SurfaceRegistrations
         app(InboundPipeline::class)->process(new InboundMessage('census', 'held', $raw));
 
         return URL::temporarySignedRoute('mail.held-replies.show', now()->addDay(), ['inboundEmail' => InboundEmail::query()->where('source', 'census')->value('id')], absolute: false);
+    }
+
+    private static function link(F $f): ListLink
+    {
+        self::linkProvider($f);
+
+        return app(ListLinks::class)->make($f->owner, $f->list, 'For Aunt Census');
+    }
+
+    /** The owner asks by their provider subject, which has only letters and digits. */
+    private static function linkProvider(F $f): void
+    {
+        $f->owner->forceFill(['oauth_subject' => 'sub'.$f->owner->id])->save();
+        FakeApplicationInviteLinks::swap(app());
     }
 }
