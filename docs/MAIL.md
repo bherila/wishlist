@@ -31,6 +31,10 @@ to send for. `deploy.yml` refuses to deploy without `MAIL_MAILER` and `MAIL_FROM
   back to the queue, so mail is delayed, not lost. Any other mailer is queued, which keeps a
   slow server out of the request; the deployed queue worker (a line in the host's crontab,
   paused and resumed by `deploy.yml`) sends it within the minute.
+- **Ask again when the queue delivers it.** Mail about a list takes
+  `->through([StillMayRead::of($user, $list, $audience)])`, queue middleware that drops a message
+  whose recipient was removed, became an owner of a `guests` message's list, or lost their account
+  since it was queued. `tests/Feature/Lists/QueuedDeliveryTest.php` runs each one through the queue.
 - **Throttle every route that sends mail** with a dedicated named limiter (AGENTS.md, Security
   invariants). Invitations especially: each one emails an address someone else typed.
 - **Failover** is a mailer too: point `MAIL_MAILER=failover` at a list such as

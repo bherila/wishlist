@@ -44,7 +44,7 @@ final class SendsPush
                 continue;
             }
             foreach (PushSubscription::query()->where('user_id', $user->id)->pluck('id') as $id) {
-                DeliverPush::dispatch((int) $id, $payload);
+                dispatch((new DeliverPush((int) $id, $payload))->through($policy->whenDelivered($user)));
                 $queued++;
             }
         }

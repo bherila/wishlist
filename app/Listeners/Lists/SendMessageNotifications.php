@@ -9,6 +9,7 @@ use App\Domain\Lists\Mail\ListThreads;
 use App\Domain\Lists\Mail\ThreadMessages;
 use App\Domain\Lists\MessageRecipients;
 use App\Domain\Lists\Push\MessagePush;
+use App\Domain\Lists\StillMayRead;
 use App\Mail\Outbound;
 use App\Mail\Recipients\RecipientPolicy;
 use App\Mail\ThreadMessageMail;
@@ -58,13 +59,14 @@ final class SendMessageNotifications implements ShouldQueue
 
         $data = $this->threads->data($message);
         foreach ($this->policy->recipientsFor(ListThreads::subject($item), $audience, $message->author_id) as $follower) {
-            if (! $allowed->has($follower->userId)) {
+            $user = $allowed->get($follower->userId);
+            if ($user === null) {
                 continue;
             }
-            Outbound::send(new ThreadMessageMail(
+            Outbound::send((new ThreadMessageMail(
                 $follower->ownerSide ? $data->forOwnerSide() : $data,
                 $this->threads->recipient($follower, $item, $audience),
-            ));
+            ))->through([StillMayRead::of($user, $list, $message->audience)]));
         }
 
         $this->push->toUsers($allowed->values(), (new MessagePush($message))->toPushMessage(), new AudiencePushPolicy($list, $message->audience));

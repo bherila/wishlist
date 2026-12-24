@@ -9,6 +9,7 @@ use App\Domain\Lists\Invitations\ProviderInvitationStatus;
 use App\Domain\Lists\MessageAudience;
 use App\Domain\Lists\Occasion;
 use App\Domain\Lists\Push\InvitationPush;
+use App\Domain\Lists\StillMayRead;
 use App\Mail\Data\InvitationData;
 use App\Mail\InvitationMail;
 use App\Mail\Outbound;
@@ -94,7 +95,7 @@ final class SendInvitation implements ShouldQueue
         $preferences = NotificationPreference::forUser($invitee);
 
         if ($preferences->wants(NotificationType::Invitations, 'email')) {
-            Outbound::send(new InvitationMail(new InvitationData(
+            Outbound::send((new InvitationMail(new InvitationData(
                 inviterName: $inviter->name,
                 inviteeEmail: $invitee->email,
                 listTitle: $list->title,
@@ -104,7 +105,7 @@ final class SendInvitation implements ShouldQueue
                 itemCount: $list->items()->count(),
                 note: $note,
                 inviteeIsOwner: $member->isOwner(),
-            )));
+            )))->through([StillMayRead::of($invitee, $list, MessageAudience::Everyone)]));
         }
 
         // SendsPush checks the push switch; the policy re-checks they are on the list.

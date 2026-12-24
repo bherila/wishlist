@@ -23,7 +23,9 @@ builds `$recipients` from `ListViewer` (owners never receive anything about clai
 recipient, so a mistake in the list fails closed. `SendsPush` then skips a disabled account
 (`User::canLogin()`, the check the mail side makes; `DeliverPush` repeats it), applies the user's
 `notification_preferences` and queues one `DeliverPush` job per device; a 404/410 from the push
-service deletes the subscription. `tests/Feature/Push/SendsPushTest.php` pins this with a fake policy.
+service deletes the subscription. The policy also says what is asked again when the queue delivers
+the push (`whenDelivered()`; `StillMayRead` for a list), so nothing reaches someone removed since.
+`tests/Feature/Push/SendsPushTest.php` pins this with a fake policy.
 
 ## Client
 

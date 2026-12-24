@@ -5,6 +5,7 @@ namespace App\Jobs;
 use App\Domain\Lists\AudiencePushPolicy;
 use App\Domain\Lists\ListViewer;
 use App\Domain\Lists\MessageAudience;
+use App\Domain\Lists\StillMayRead;
 use App\Mail\GuestRecordingMail;
 use App\Mail\Outbound;
 use App\Models\Claim;
@@ -40,7 +41,7 @@ final class NotifyRecordedGuest implements ShouldQueue
 
         $path = '/lists/'.$list->id.'#'.($record instanceof Claim ? 'claim-'.$record->item_id : 'gift-'.$record->id);
         if (NotificationPreference::forUser($giver)->wants(NotificationType::Messages, 'email')) {
-            Outbound::send(new GuestRecordingMail($giver->email, $path));
+            Outbound::send((new GuestRecordingMail($giver->email, $path))->through([StillMayRead::of($giver, $list, MessageAudience::Guests)]));
         }
         $push->toUsers([$giver], new PushMessage(NotificationType::Messages, 'Review a gift',
             'Another guest recorded a gift for you. Confirm, correct or remove it.', $path),

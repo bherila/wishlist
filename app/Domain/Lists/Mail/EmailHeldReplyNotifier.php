@@ -2,6 +2,8 @@
 
 namespace App\Domain\Lists\Mail;
 
+use App\Domain\Lists\MessageAudience;
+use App\Domain\Lists\StillMayRead;
 use App\Mail\Data\HeldReplyData;
 use App\Mail\HeldReplyMail;
 use App\Mail\Outbound;
@@ -46,7 +48,7 @@ final class EmailHeldReplyNotifier implements HeldReplyNotifier
 
         $expiresAt = now()->addDays(self::LINK_TTL_DAYS);
 
-        Outbound::send(new HeldReplyMail(new HeldReplyData(
+        Outbound::send((new HeldReplyMail(new HeldReplyData(
             recipientEmail: $boundAddress,
             recipientName: (string) $recipient->name,
             itemName: $item->name,
@@ -54,6 +56,6 @@ final class EmailHeldReplyNotifier implements HeldReplyNotifier
             fromAddress: (string) ($held->from_address ?? 'an unknown address'),
             confirmUrl: url(URL::temporarySignedRoute('mail.held-replies.show', $expiresAt, ['inboundEmail' => $held->id], absolute: false)),
             expiresLabel: $expiresAt->format('F j'),
-        )));
+        )))->through([StillMayRead::of($recipient, $item->list, MessageAudience::Everyone)]));
     }
 }

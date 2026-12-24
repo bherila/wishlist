@@ -6,6 +6,7 @@ use App\Domain\Lists\Actions\RemoveMember;
 use App\Domain\Lists\Mail\ListThreads;
 use App\Domain\Lists\MessageAudience;
 use App\Domain\Lists\MessageSource;
+use App\Domain\Lists\StillMayRead;
 use App\Mail\HeldReplyMail;
 use App\Models\InboundEmail;
 use App\Models\ItemMessage;
@@ -107,6 +108,7 @@ final class HeldReplyConfirmTest extends WiringTestCase
         $url = null;
         Mail::assertQueued(HeldReplyMail::class, function (HeldReplyMail $mail) use (&$url): bool {
             $url = $mail->data->confirmUrl;
+            $this->assertEquals([StillMayRead::of($this->guest, $this->list, MessageAudience::Everyone)], $mail->middleware);
 
             return $mail->hasTo('gwen@example.test') && ! $mail->hasTo('pat-lookalike@forged.example.test');
         });

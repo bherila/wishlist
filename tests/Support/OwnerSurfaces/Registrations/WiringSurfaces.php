@@ -145,7 +145,7 @@ final class WiringSurfaces implements SurfaceRegistrations
                 app(AddGift::class)->handle($f->otherGuest, $f->list, ['name' => F::GIFT_SENTINEL, 'on_behalf_of' => $f->guestMember->id]);
             })),
             'mail:App\Mail\GuestRecordingMail' => OwnerSurface::exempt('Generic review link sent only by NotifyRecordedGuest after rechecking active guest membership, probed above.'),
-            'job:App\Jobs\DeliverPush' => OwnerSurface::exempt('Delivers one payload, already built and audience-checked by a push:* surface probed here, to one device.'),
+            'job:App\Jobs\DeliverPush' => OwnerSurface::exempt('Delivers one payload, already built and audience-checked by a push:* surface probed here and asked about again on delivery, to one device.'),
         ];
     }
 
