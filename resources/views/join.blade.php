@@ -1,7 +1,7 @@
 @extends('layouts.app')
 
 @php
-  $main = 'inline-flex min-h-11 items-center justify-center rounded-md bg-gray-900 px-4 py-2 text-sm font-medium text-white hover:bg-gray-700 dark:bg-gray-100 dark:text-gray-900 dark:hover:bg-gray-300';
+  $main = 'inline-flex min-h-11 items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90';
   $other = 'inline-flex min-h-11 items-center justify-center rounded-md border px-4 py-2 text-sm font-medium';
 @endphp
 
