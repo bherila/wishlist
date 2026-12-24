@@ -168,6 +168,17 @@ final class ListLinksTest extends WiringTestCase
         $this->getJson("/lists/{$this->list->id}/links")->assertJsonPath('links', []);
     }
 
+    public function test_someone_whose_sign_in_missed_their_link_gets_the_list_by_pressing_join(): void
+    {
+        $link = $this->link();
+        $code = (string) $link->code;
+        $kath = $this->signedUpWith($link, 'Kath');
+
+        $this->actingAs($kath)->get("/join/{$code}")->assertOk();
+        $this->post("/join/{$code}")->assertRedirect("/lists/{$this->list->id}");
+        self::assertSame(MemberRole::Guest, $this->member($kath)?->role);
+    }
+
     public function test_a_cancelled_link_and_one_from_a_former_owner_admit_nobody(): void
     {
         [$cancelled, $used, $orphan] = [$this->link(), $this->link(), $this->link(by: $this->coOwner)];

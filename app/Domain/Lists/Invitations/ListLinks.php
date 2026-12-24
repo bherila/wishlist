@@ -133,18 +133,21 @@ final class ListLinks
         $claimed = 0;
         try {
             foreach (ListLink::query()->unclaimed()->whereIn('provider_link_id', $this->stored->usedBy($user->oauth_subject))->get() as $link) {
-                $this->exclusively($link, function (ListLink $link) use ($user, &$claimed): void {
-                    if ($link->joined_at === null && self::makerOwns($link)) {
-                        $link->recordInviteLinkStatus('used');
-                        $this->admit($user, $link);
-                        $claimed++;
-                    }
-                });
+                try {
+                    $this->exclusively($link, function (ListLink $link) use ($user, &$claimed): void {
+                        if ($link->joined_at === null && self::makerOwns($link)) {
+                            $link->recordInviteLinkStatus('used');
+                            $this->admit($user, $link);
+                            $claimed++;
+                        }
+                    });
+                } catch (HttpException $refused) {
+                    // This one only: their other links may still work.
+                    Log::warning('list links: not claimed', ['user_id' => $user->id, 'link_id' => $link->id, 'reason' => $refused->getMessage()]);
+                }
             }
         } catch (ApplicationAdmissionsUnavailable $unavailable) {
             Log::warning('list links: could not read who used them', ['reason' => $unavailable->reason]);
-        } catch (HttpException $refused) {
-            Log::warning('list links: not claimed', ['user_id' => $user->id, 'reason' => $refused->getMessage()]);
         } catch (Throwable $failure) {
             report($failure);
         }
