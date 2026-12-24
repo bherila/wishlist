@@ -80,6 +80,11 @@ class SendsPushTest extends TestCase
             {
                 return in_array($recipient->id, $this->ids, true);
             }
+
+            public function whenDelivered(User $recipient): array
+            {
+                return [];
+            }
         };
     }
 

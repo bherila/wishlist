@@ -7,6 +7,7 @@ use App\Domain\Lists\ListViewer;
 use App\Domain\Lists\MemberRole;
 use App\Domain\Lists\MessageAudience;
 use App\Domain\Lists\Push\NewItemsPush;
+use App\Domain\Lists\StillMayRead;
 use App\Mail\Data\NewItemsData;
 use App\Mail\NewItemsMail;
 use App\Mail\Outbound;
@@ -95,7 +96,7 @@ final class AnnounceNewItems implements ShouldBeUniqueUntilProcessing, ShouldQue
                 usort($fresh, fn (Item $a, Item $b): int => $a->position <=> $b->position);
                 if ($channel === 'email') {
                     $names = array_map(fn (Item $item): string => $item->name, $fresh);
-                    Outbound::send(new NewItemsMail(new NewItemsData(
+                    Outbound::send((new NewItemsMail(new NewItemsData(
                         recipientEmail: $guest->email,
                         recipientName: $guest->name,
                         ownerName: $ownerName,
@@ -104,7 +105,7 @@ final class AnnounceNewItems implements ShouldBeUniqueUntilProcessing, ShouldQue
                         moreCount: max(0, count($names) - self::NAMED),
                         listUrl: route('lists.show', $list->id),
                         settingsUrl: route('settings.notifications'),
-                    )));
+                    )))->through([StillMayRead::of($guest, $list, MessageAudience::Guests)]));
                 } else {
                     $push->toUsers([$guest], (new NewItemsPush($list, $fresh))->toPushMessage(), $policy);
                 }

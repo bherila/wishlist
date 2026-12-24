@@ -8,6 +8,7 @@ use App\Domain\Lists\MemberRole;
 use App\Domain\Lists\MessageAudience;
 use App\Domain\Lists\Projections\Projections;
 use App\Domain\Lists\Push\EventReminderPush;
+use App\Domain\Lists\StillMayRead;
 use App\Mail\Data\EventReminderData;
 use App\Mail\EventReminderMail;
 use App\Mail\Outbound;
@@ -56,7 +57,7 @@ final class SendEventReminders
                     }
 
                     if ($channel === 'email') {
-                        Outbound::send(self::mailFor($viewer));
+                        Outbound::send(self::mailFor($viewer)->through([StillMayRead::of($guest, $list, MessageAudience::Guests)]));
                     } else {
                         // Guests-lane policy: refuses an owner even if one slipped into the list.
                         $push->toUsers([$guest], (new EventReminderPush($viewer))->toPushMessage(), new AudiencePushPolicy($list, MessageAudience::Guests));

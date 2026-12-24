@@ -20,4 +20,9 @@ final readonly class AudiencePushPolicy implements PushRecipientPolicy
     {
         return ListViewer::for($recipient, $this->list)->canRead($this->audience);
     }
+
+    public function whenDelivered(User $recipient): array
+    {
+        return [StillMayRead::of($recipient, $this->list, $this->audience)];
+    }
 }

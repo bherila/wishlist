@@ -12,4 +12,12 @@ use App\Models\User;
 interface PushRecipientPolicy
 {
     public function mayReceive(User $recipient, PushMessage $message): bool;
+
+    /**
+     * Queue middleware for one push to the recipient, asked when it is delivered: mayReceive()
+     * was answered when it was queued.
+     *
+     * @return list<object>
+     */
+    public function whenDelivered(User $recipient): array;
 }
