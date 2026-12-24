@@ -57,6 +57,12 @@ final class RateLimits
     /** Invitation link reads one account may make per minute. */
     public const INVITATION_LINKS_PER_MINUTE = 30;
 
+    /** List links one account may make or cancel per minute (InvitationLimits caps the day). */
+    public const LIST_LINKS_PER_MINUTE = 20;
+
+    /** Openings of list links from one address, which a house full of guests may share. */
+    public const JOIN_PER_MINUTE = 60;
+
     /**
      * Brevo inbound webhook deliveries one address may make per minute. Brevo retries a
      * 429 (10 minutes later, then 1, 2 and 8 hours), so a burst is delayed, not lost.
@@ -115,6 +121,10 @@ final class RateLimits
             ->by('ip:'.$request->ip()));
         RateLimiter::for('invitation-links', fn (Request $request): Limit => Limit::perMinute(self::INVITATION_LINKS_PER_MINUTE)
             ->by(self::actor($request)));
+        RateLimiter::for('list-links', fn (Request $request): Limit => Limit::perMinute(self::LIST_LINKS_PER_MINUTE)
+            ->by(self::actor($request)));
+        RateLimiter::for('join', fn (Request $request): Limit => Limit::perMinute(self::JOIN_PER_MINUTE)
+            ->by('ip:'.$request->ip()));
         // Brevo's inbound webhook, before its token is checked: a guess costs a request.
         RateLimiter::for('inbound-mail-brevo', fn (Request $request): Limit => Limit::perMinute(self::BREVO_INBOUND_PER_MINUTE)
             ->by('ip:'.$request->ip()));

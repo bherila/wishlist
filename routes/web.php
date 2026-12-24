@@ -2,6 +2,8 @@
 
 use App\Http\Controllers\Auth\OAuthLoginController;
 use App\Http\Controllers\HeldReplyController;
+use App\Http\Controllers\JoinController;
+use App\Http\Controllers\ListLinkController;
 use App\Http\Controllers\MailUnsubscribeController;
 use App\Http\Controllers\MemberInvitationController;
 use App\Http\Controllers\NotificationPreferenceController;
@@ -121,6 +123,22 @@ Route::middleware(['auth', 'throttle:invitation-links'])->group(function (): voi
         ->where(['list' => '[0-9A-Za-z]{26}', 'member' => '[0-9]+'])
         ->name('members.invitation.show');
 });
+
+// Links an owner shares themselves (App\Domain\Lists\Invitations\ListLinks). Session only too.
+Route::middleware('auth')->group(function (): void {
+    Route::get('/lists/{list}/links', [ListLinkController::class, 'index'])
+        ->where('list', '[0-9A-Za-z]{26}')->middleware('throttle:invitation-links')->name('lists.links.index');
+    Route::post('/lists/{list}/links', [ListLinkController::class, 'store'])
+        ->where('list', '[0-9A-Za-z]{26}')->middleware('throttle:list-links')->name('lists.links.store');
+    Route::delete('/lists/{list}/links/{link}', [ListLinkController::class, 'destroy'])
+        ->where(['list' => '[0-9A-Za-z]{26}', 'link' => '[0-9]+'])->middleware('throttle:list-links')->name('lists.links.destroy');
+    Route::post('/join/{code}', [JoinController::class, 'store'])
+        ->where('code', JoinController::CODE)->middleware('throttle:join')->name('join.store');
+});
+
+// Where a list link opens. Opening it changes nothing, so a message app's preview cannot use it up.
+Route::get('/join/{code}', [JoinController::class, 'show'])
+    ->where('code', JoinController::CODE)->middleware([RequireConfiguredSignIn::class, 'throttle:join'])->name('join');
 
 // The Playwright suite's sign-in: absent (404) unless APP_ENV=testing and E2E_LOGIN_ENABLED=true.
 if (E2eLogin::enabled()) {

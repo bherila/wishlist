@@ -1,12 +1,13 @@
 import { Check, Mail, Plus, X } from 'lucide-react';
 import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from 'react';
 
-import type { InviteFailure, InviteFailureCode, InviteResult, InviteSuggestion, Member, MemberInvitation } from '@/api/types';
+import type { InviteFailure, InviteFailureCode, InviteResult, InviteSuggestion, ListLink, Member, MemberInvitation } from '@/api/types';
 import { Button } from '@/components/ui/button';
 import { ApiError } from '@/fetchWrapper';
 import { cn } from '@/lib/utils';
 
 import { Avatar } from './Avatar';
+import { InviteLinks } from './InviteLinks';
 import { MemberRow } from './MemberRow';
 import { errorText, Field, Notice, SheetDialog, textareaClass } from './Sheet';
 
@@ -18,6 +19,10 @@ export interface InviteClient {
   remove: (member: Member) => Promise<unknown>;
   /** The web-only invitation state of a pending member, with the sign-up link for the inviter alone. */
   invitation: (member: Member) => Promise<MemberInvitation>;
+  /** Links to share by hand, each for one guest. */
+  links: () => Promise<ListLink[]>;
+  makeLink: (label: string | null) => Promise<unknown>;
+  cancelLink: (link: ListLink) => Promise<unknown>;
 }
 
 interface InviteDialogProps {
@@ -377,6 +382,8 @@ export function InviteDialog({ open, onOpenChange, listTitle, client }: InviteDi
           </Button>
         </div>
       </form>
+
+      {open ? <InviteLinks client={client} /> : null}
 
       <section aria-labelledby='inv-people' className='flex flex-col gap-3 border-t pt-5'>
         <h2 id='inv-people' className='text-lg font-semibold'>

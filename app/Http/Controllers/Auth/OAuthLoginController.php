@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Auth;
 
 use App\Domain\Lists\Actions\ApplyPendingInvitations;
+use App\Domain\Lists\Invitations\ListLinks;
 use App\Models\User;
 use BWH\Auth\Http\Controllers\RelyingPartyLoginController;
 use BWH\Auth\OAuth\OAuthIdentity;
@@ -29,15 +30,18 @@ final class OAuthLoginController extends RelyingPartyLoginController
     /**
      * Bind pending list invitations to the account, by the address the provider has proven.
      * The package already refuses an address reported unverified; an absent claim is not proof
-     * either, so nothing is applied without an explicit `email_verified: true`.
+     * either, so none is applied without an explicit `email_verified: true`.
      */
     protected function afterSignIn(Request $request, Authenticatable $account, OAuthIdentity $identity): void
     {
-        if (! $account instanceof User || $identity->emailVerified !== true) {
+        if (! $account instanceof User) {
             return;
         }
-
-        app(ApplyPendingInvitations::class)->handle($account, $identity->email);
+        if ($identity->emailVerified === true) {
+            app(ApplyPendingInvitations::class)->handle($account, $identity->email);
+        }
+        // Lists of links they used at the provider, which does not depend on the address.
+        app(ListLinks::class)->claimFor($account);
     }
 
     /**

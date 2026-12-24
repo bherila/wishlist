@@ -26,6 +26,7 @@ import type {
   ItemInput,
   ListDetail,
   ListInput,
+  ListLink,
   ListsIndex,
   Member,
   MemberInvitation,
@@ -177,6 +178,11 @@ export const api = {
    */
   memberInvitation: (list: Ulid, member: string | number) =>
     get<MemberInvitation>(`/lists/${seg(list)}/members/${seg(String(member))}/invitation`),
+
+  /** Session-only web routes as well: a link's address lets whoever has it join. */
+  listLinks: async (list: Ulid) => ((await fetchWrapper.get(`/lists/${seg(list)}/links`)) as { links: ListLink[] }).links,
+  makeListLink: (list: Ulid, label: string | null) => fetchWrapper.post(`/lists/${seg(list)}/links`, { label }),
+  cancelListLink: (list: Ulid, link: number) => fetchWrapper.delete(`/lists/${seg(list)}/links/${link}`, {}),
 };
 
 export type Api = typeof api;
