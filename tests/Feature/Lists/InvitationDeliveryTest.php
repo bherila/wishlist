@@ -8,7 +8,6 @@ use App\Domain\Lists\Actions\RemoveMember;
 use App\Domain\Lists\Actions\ResendInvitation;
 use App\Domain\Lists\Events\InvitationRequested;
 use App\Domain\Lists\Events\MemberRemoved;
-use App\Domain\Lists\Invitations\AddressInvitationLock;
 use App\Domain\Lists\Invitations\ProviderInvitationStatus;
 use App\Listeners\Lists\RevokeProviderInvitation;
 use App\Listeners\Lists\SendInvitation;
@@ -17,6 +16,7 @@ use App\Models\ListMember;
 use App\Models\NotificationPreference;
 use App\Models\User;
 use App\Models\WishList;
+use BWH\Auth\OAuth\Invitations\AddressInvitations;
 use BWH\Auth\OAuth\Invitations\ApplicationInvitationError;
 use BWH\Auth\OAuth\Invitations\ApplicationInvitations;
 use BWH\Auth\OAuth\Invitations\InvitationStatus;
@@ -46,7 +46,7 @@ final class InvitationDeliveryTest extends WiringTestCase
         Mail::fake();
         $this->provider = FakeApplicationInvitations::swap($this->app);
         // Another worker holding an address shows at once, not after the production wait.
-        $this->app->instance(AddressInvitationLock::class, new AddressInvitationLock(waitSeconds: 0));
+        $this->app->bind(AddressInvitations::class, fn (): AddressInvitations => new AddressInvitations(app(ApplicationInvitations::class), waitSeconds: 0));
         Event::listen(MessageLogged::class, function (MessageLogged $log): void {
             $this->logged[] = $log->message.' '.json_encode($log->context);
         });
@@ -395,7 +395,7 @@ final class InvitationDeliveryTest extends WiringTestCase
         app(RemoveMember::class)->handle($this->owner, $row);
         $removal = $this->removals()[0];
 
-        app(AddressInvitationLock::class)->hold('pending@example.test', fn () => app(RevokeProviderInvitation::class)->handle($removal));
+        app(AddressInvitations::class)->exclusively('pending@example.test', fn () => app(RevokeProviderInvitation::class)->handle($removal));
         $this->assertSame([], $this->provider->calls('revoke'));
 
         // The released job's retry, once the address is free.
@@ -412,17 +412,17 @@ final class InvitationDeliveryTest extends WiringTestCase
 
         // While the revoke waits for the address, the owner invites the same person again: the
         // row is restored and its invitation resent before the revoke gets the lock.
-        $this->app->instance(AddressInvitationLock::class, new class(fn () => app(InviteMember::class)->handle($this->owner, $this->list, ['email' => 'pending@example.test'])) extends AddressInvitationLock
+        $this->app->instance(AddressInvitations::class, new class(fn () => app(InviteMember::class)->handle($this->owner, $this->list, ['email' => 'pending@example.test'])) extends AddressInvitations
         {
             private ?Closure $whileWaiting;
 
             public function __construct(Closure $whileWaiting)
             {
-                parent::__construct(waitSeconds: 0);
+                parent::__construct(app(ApplicationInvitations::class), waitSeconds: 0);
                 $this->whileWaiting = $whileWaiting;
             }
 
-            public function hold(string $email, Closure $callback): mixed
+            public function exclusively(#[SensitiveParameter] string $email, #[SensitiveParameter] Closure $work): mixed
             {
                 $otherWorker = $this->whileWaiting;
                 $this->whileWaiting = null;
@@ -430,7 +430,7 @@ final class InvitationDeliveryTest extends WiringTestCase
                     $otherWorker();
                 }
 
-                return parent::hold($email, $callback);
+                return parent::exclusively($email, $work);
             }
         });
 
