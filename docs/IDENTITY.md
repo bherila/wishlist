@@ -20,6 +20,17 @@ requests. Examples here use `*.example.test`.
 
 The stack is Laravel 13 on PHP 8.5, which is also what `bherila/auth-laravel` requires.
 
+## Browser sign-out and account switching
+
+The sign-out form posts locally. After the session ends, the browser opens the provider's
+end-session URL in a new navigation. A direct redirect from the POST can be blocked by
+the page's same-origin form policy. The short HTML response has a fallback link, allows
+no caching and sends no referrer. Stopping a view-as session ends only the impersonation.
+
+The login page also offers “Use another account”. The provider signs out this browser
+and returns to the fixed sign-in route. A validated local destination stays in the
+application session until sign-in completes.
+
 ## Choose an instance: shared or dedicated
 
 - **Shared instance.** For an application whose users are the same people as the operator's

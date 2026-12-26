@@ -3,13 +3,18 @@
 namespace Tests\Feature\Auth;
 
 use App\Domain\Lists\ListViewer;
+use App\Http\Middleware\FinishBrowserSignOut;
 use App\Models\ListMember;
 use App\Models\User;
 use App\Models\WishList;
+use BWH\Auth\OAuth\Impersonation\ImpersonationClaims;
+use BWH\Auth\OAuth\Impersonation\ImpersonationContext;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
+use Illuminate\Http\Request as BrowserRequest;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Testing\TestResponse;
+use PHPUnit\Framework\Attributes\TestWith;
 use Symfony\Component\HttpFoundation\Response;
 use Tests\TestCase;
 
@@ -60,6 +65,32 @@ final class OAuthSignInTest extends TestCase
         $this->get('/login?redirect=/lists/7')
             ->assertOk()
             ->assertSee(route('oauth.redirect', ['redirect' => '/lists/7']), false);
+    }
+
+    public function test_switching_accounts_keeps_the_return_path_local(): void
+    {
+        $this->withoutVite();
+        $destination = '/lists/7?part=2';
+        $switch = $this->endSessionUrl(['post_logout_redirect_uri' => route('oauth.redirect')]);
+
+        $this->get('/login?'.http_build_query(['redirect' => $destination]))
+            ->assertOk()
+            ->assertSeeText('Use another account')
+            ->assertSee('href="'.e($switch).'" rel="nofollow noreferrer"', false)
+            ->assertSessionHas('url.intended', url($destination));
+
+        $this->get('/oauth/redirect')->assertRedirect()->assertSessionHas('oauth.login.state');
+        $this->fakeProvider('other-subject', 'Other Person', 'other@example.test');
+        $this->returnFromProvider()->assertRedirect($destination);
+    }
+
+    public function test_switching_accounts_does_not_remember_an_external_destination(): void
+    {
+        $this->withoutVite();
+        $this->get('/login?redirect=https://elsewhere.example.test/')
+            ->assertOk()
+            ->assertSeeText('Use another account')
+            ->assertSessionMissing('url.intended');
     }
 
     public function test_sign_in_starts_an_authorization_code_flow_with_pkce(): void
@@ -194,16 +225,97 @@ final class OAuthSignInTest extends TestCase
         $this->assertSame(0, User::query()->count());
     }
 
+    public function test_browser_sign_out_starts_a_new_navigation_under_the_same_origin_form_policy(): void
+    {
+        $user = User::factory()->create();
+        $user->forceFill(['oauth_provider' => self::PROVIDER, 'oauth_subject' => 'subject-6'])->save();
+        $this->actingAs($user)->withSession(['private' => true]);
+
+        $this->assertBrowserSignOut($this->endSessionUrl(['post_logout_redirect_uri' => url('/')]));
+    }
+
+    // When disabled, the package middleware ends the view before the controller runs.
+    #[TestWith([true, 600])]
+    #[TestWith([false, 600])]
+    #[TestWith([true, -60])]
+    public function test_stopping_view_as_ends_only_the_impersonation(bool $enabled, int $remaining): void
+    {
+        config(['bherila-auth.impersonation.enabled' => $enabled]);
+        $user = User::factory()->create();
+        $this->actingAs($user)->withSession(['private' => true]);
+        $request = BrowserRequest::create('/');
+        $request->setLaravelSession(app('session.store'));
+        ImpersonationContext::start($request, $user, 'subject-6', new ImpersonationClaims(
+            'actor', 'Support', 'view123', time() + $remaining, 'Test',
+        ));
+
+        $this->assertBrowserSignOut($this->endSessionUrl(['impersonation' => 'view123']));
+    }
+
+    /** @param  array<string, string>  $query */
+    private function endSessionUrl(array $query): string
+    {
+        return 'https://id.example.test/oauth/end-session?'.http_build_query(['client_id' => 'template-client', ...$query]);
+    }
+
+    private function assertBrowserSignOut(string $destination): void
+    {
+        $response = $this->post('/logout', [], ['Accept' => 'text/html,application/xhtml+xml,*/*;q=0.8'])
+            ->assertOk()
+            ->assertHeaderMissing('Location')
+            ->assertHeader('Referrer-Policy', 'no-referrer')
+            ->assertSee('<meta http-equiv="refresh" content="0;url='.e($destination).'"', false)
+            ->assertSee('<a href="'.e($destination).'"', false)
+            ->assertCookie((string) config('session.cookie'))
+            ->assertSessionMissing('private')
+            ->assertSessionMissing(ImpersonationContext::SESSION_KEY);
+
+        $this->assertGuest();
+        $this->assertTrue($response->headers->hasCacheControlDirective('no-store'));
+        $this->assertMatchesRegularExpression("/(?:^|; *)form-action 'self'(?:;|$)/", (string) $response->headers->get('Content-Security-Policy'));
+    }
+
     public function test_signing_out_ends_the_session_at_the_provider(): void
     {
         $user = User::factory()->create();
         $user->forceFill(['oauth_provider' => self::PROVIDER, 'oauth_subject' => 'subject-6'])->save();
 
-        $location = (string) $this->actingAs($user)->post('/logout')->assertRedirect()->headers->get('Location');
+        $location = (string) $this->actingAs($user)->post('/logout', [], ['Accept' => '*/*'])->assertRedirect()->headers->get('Location');
 
         $this->assertStringStartsWith('https://id.example.test/oauth/end-session?', $location);
         parse_str((string) parse_url($location, PHP_URL_QUERY), $query);
         $this->assertSame('template-client', $query['client_id'] ?? null);
+        $this->assertGuest();
+    }
+
+    public function test_a_browser_sign_out_keeps_the_response_cookies(): void
+    {
+        $request = BrowserRequest::create('/logout', 'POST', server: ['HTTP_ACCEPT' => 'text/html']);
+        $request->setRouteResolver(fn () => app('router')->getRoutes()->getByName('logout'));
+        $target = $this->endSessionUrl(['post_logout_redirect_uri' => url('/')]);
+        $redirect = redirect()->away($target)->withCookie(cookie()->forget('remember'));
+
+        $response = (new FinishBrowserSignOut)->handle($request, fn () => $redirect);
+
+        $this->assertSame(200, $response->getStatusCode());
+        $this->assertSame($redirect->headers->getCookies(), $response->headers->getCookies());
+    }
+
+    public function test_an_inertia_client_keeps_its_location_response(): void
+    {
+        $this->actingAs(User::factory()->create())
+            ->post('/logout', [], ['Accept' => 'text/html', 'X-Inertia' => 'true'])
+            ->assertConflict()
+            ->assertHeader('X-Inertia-Location', $this->endSessionUrl(['post_logout_redirect_uri' => url('/')]));
+
+        $this->assertGuest();
+    }
+
+    public function test_a_json_client_keeps_the_provider_redirect(): void
+    {
+        $this->actingAs(User::factory()->create())->postJson('/logout')
+            ->assertRedirect($this->endSessionUrl(['post_logout_redirect_uri' => url('/')]));
+
         $this->assertGuest();
     }
 
@@ -212,7 +324,7 @@ final class OAuthSignInTest extends TestCase
         config(['bherila-auth.oauth_client.client_id' => null]);
         $user = User::factory()->create();
 
-        $this->actingAs($user)->post('/logout')->assertRedirect('/');
+        $this->actingAs($user)->post('/logout', [], ['Accept' => 'text/html'])->assertRedirect('/');
 
         $this->assertGuest();
     }
