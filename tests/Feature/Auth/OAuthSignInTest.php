@@ -3,12 +3,12 @@
 namespace Tests\Feature\Auth;
 
 use App\Domain\Lists\ListViewer;
-use App\Http\Middleware\FinishBrowserSignOut;
 use App\Models\ListMember;
 use App\Models\User;
 use App\Models\WishList;
 use BWH\Auth\OAuth\Impersonation\ImpersonationClaims;
 use BWH\Auth\OAuth\Impersonation\ImpersonationContext;
+use BWH\Auth\Support\ExternalRedirect;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Http\Request as BrowserRequest;
@@ -291,11 +291,10 @@ final class OAuthSignInTest extends TestCase
     public function test_a_browser_sign_out_keeps_the_response_cookies(): void
     {
         $request = BrowserRequest::create('/logout', 'POST', server: ['HTTP_ACCEPT' => 'text/html']);
-        $request->setRouteResolver(fn () => app('router')->getRoutes()->getByName('logout'));
         $target = $this->endSessionUrl(['post_logout_redirect_uri' => url('/')]);
         $redirect = redirect()->away($target)->withCookie(cookie()->forget('remember'));
 
-        $response = (new FinishBrowserSignOut)->handle($request, fn () => $redirect);
+        $response = ExternalRedirect::finishSignOut($request, $redirect, $redirect);
 
         $this->assertSame(200, $response->getStatusCode());
         $this->assertSame($redirect->headers->getCookies(), $response->headers->getCookies());

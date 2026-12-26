@@ -1,7 +1,6 @@
 <?php
 
 use App\Api\V1\Http\AuthenticateApiCaller;
-use App\Http\Middleware\FinishBrowserSignOut;
 use App\Support\SignIn;
 use BWH\Auth\Http\Middleware\ExpectOAuthResource;
 use BWH\Auth\Http\Middleware\RequireActiveProviderSession;
@@ -46,7 +45,7 @@ return Application::configure(basePath: dirname(__DIR__))
         //
         // Then a generous backstop on every web write, in its own bucket
         // (App\Support\RateLimits); routes that send mail keep a tighter limiter of their own.
-        $middleware->web(append: [RequireActiveProviderSession::class, 'throttle:web-writes', FinishBrowserSignOut::class]);
+        $middleware->web(append: [RequireActiveProviderSession::class, 'throttle:web-writes']);
 
         // The global TrimStrings and ConvertEmptyStringsToNull walk every string of a request
         // body before any route middleware runs. The Brevo inbound webhook's route throttles
