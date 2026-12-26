@@ -6,8 +6,11 @@ use App\Domain\Lists\Actions\ApplyPendingInvitations;
 use App\Domain\Lists\Invitations\ListLinks;
 use App\Models\User;
 use BWH\Auth\Http\Controllers\RelyingPartyLoginController;
+use BWH\Auth\OAuth\OAuthClient;
 use BWH\Auth\OAuth\OAuthIdentity;
+use BWH\Auth\Support\IntendedUrl;
 use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Contracts\View\View;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -27,6 +30,16 @@ use Symfony\Component\HttpFoundation\Response;
  */
 final class OAuthLoginController extends RelyingPartyLoginController
 {
+    public function login(Request $request, OAuthClient $oauth): View
+    {
+        // Only the fixed sign-in route goes to the provider. Keep the return path here.
+        IntendedUrl::remember($request);
+
+        return view('auth.login', [
+            'switchAccountUrl' => $oauth->endSessionUrl(route('oauth.redirect')),
+        ]);
+    }
+
     /**
      * Bind pending list invitations to the account, by the address the provider has proven.
      * The package already refuses an address reported unverified; an absent claim is not proof
