@@ -20,6 +20,8 @@ import { AgentSetupDialog } from '@/wishlist/AgentSetupDialog';
 import { initials } from '@/wishlist/format';
 import { InstallPromptSlot } from '@/wishlist/InstallPromptSlot';
 
+import { ToolboxLink } from './ToolboxLink';
+
 interface NavbarProps {
   authenticated: boolean;
   /** The sign-in page, or null when this application has no identity provider client yet. */
@@ -127,10 +129,13 @@ export default function Navbar({
 
   return (
     <nav className='mx-auto flex h-full max-w-[70rem] items-center gap-2 px-safe sm:gap-4 sm:px-6'>
-      <a href='/' className='flex items-center gap-2 text-foreground no-underline select-none hover:no-underline'>
-        <Gift className='size-5.5 text-primary' aria-hidden='true' />
-        <span className='text-lg font-bold tracking-tight'>Wishlist</span>
-      </a>
+      <div className='flex shrink-0 flex-col items-start leading-tight'>
+        <a href='/' className='flex items-center gap-2 text-foreground no-underline select-none hover:no-underline'>
+          <Gift className='size-5.5 text-primary' aria-hidden='true' />
+          <span className='text-lg font-bold tracking-tight'>Wishlist</span>
+        </a>
+        <ToolboxLink />
+      </div>
 
       <ul className='m-0 hidden flex-1 list-none items-center gap-1 p-0 sm:flex'>
         {authenticated ? (
